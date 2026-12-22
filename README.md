@@ -195,4 +195,6 @@ It's TypeScript all the way through. The page uses React's API on top of Preact,
 
 How it looks and behaves is described in [docs/design.md](docs/design.md), accounts and saving in [docs/accounts.md](docs/accounts.md), and the feed in [docs/activity.md](docs/activity.md).
 
-Game art and names belong to their owners. The people and play times in the screenshots are made up.
+## License
+
+The code is under the [MIT license](LICENSE), so you can use, change and share it. That does not cover the game art and names in the screenshots, which belong to their owners. The people and play times in them are made up.

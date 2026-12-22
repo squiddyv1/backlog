@@ -3,6 +3,7 @@
   "private": true,
   "version": "0.1.0",
   "description": "Log what you play in one line, keep your backlog in order, and see your year on a heatmap.",
+  "license": "MIT",
   "type": "module",
   "engines": {
     "node": ">=24"
