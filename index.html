@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="description" content="Log what you play, track your backlog, and see your year on a heatmap." />
+    <meta name="color-scheme" content="dark" />
+    <link rel="icon" href="/assets/icon.svg" type="image/svg+xml" />
+    <script>
+      // Asks who is here while the app itself is still on its way. src/account.ts takes the answer.
+      try {
+        var id = (JSON.parse(localStorage.getItem('backlog.account')) || {}).id
+        var copy = /^{"revision":(\d+)/.exec(localStorage.getItem('backlog.library.' + id) || '')
+        firstAnswer = fetch('api/session?since=' + (id && copy ? id + '.' + copy[1] : ''))
+        firstAnswer.catch(function () {})
+      } catch (error) {}
+    </script>
+    <title>Backlog</title>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
