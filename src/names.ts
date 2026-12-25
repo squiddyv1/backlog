@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { isRecord } from './domain/codec'
 
 export interface Names {
   /** The one that is the same game as what was typed, or null. */
@@ -18,11 +19,9 @@ async function askNames(source: 'steam' | 'wikipedia', typed: string, signal: Ab
   const response = await fetch(`api/names/${source}?title=${encodeURIComponent(typed)}`, { signal })
   if (!response.ok) throw new Error(`Name lookup answered ${response.status}`)
   const body: unknown = await response.json()
-  if (typeof body !== 'object' || body === null || !('names' in body) || !Array.isArray(body.names)) {
-    throw new Error('Name lookup gave an unexpected answer')
-  }
+  if (!isRecord(body) || !Array.isArray(body.names)) throw new Error('Name lookup gave an unexpected answer')
   return {
-    match: 'match' in body && typeof body.match === 'string' ? body.match : null,
+    match: typeof body.match === 'string' ? body.match : null,
     names: body.names.filter((name) => typeof name === 'string'),
   }
 }

@@ -63,7 +63,7 @@ export function Games({ library, today, onOpenGame }: GamesProps) {
   const [pickHighlight, setPickHighlight] = useState<string | null>(null)
   const [pickedId, setPickedId] = useState<string | null>(null)
   const [emptyWish, setEmptyWish] = useState<Wish | null>(null)
-  const pickTimer = useRef<number | null>(null)
+  const pickTimer = useRef<number | undefined>(undefined)
   const lastPick = useRef<GameId | null>(null)
   const gamesRef = useRef<HTMLElement>(null)
 
@@ -75,29 +75,22 @@ export function Games({ library, today, onOpenGame }: GamesProps) {
   useLengths(tab === 'next' ? games : NO_GAMES)
   useListMotion(gamesRef, tab, games)
   const counts: Record<Status, number> = { playing: 0, next: 0, beaten: 0, shelved: 0 }
-  for (const game of library.games) {
-    counts[game.status] += 1
-  }
+  for (const game of library.games) counts[game.status] += 1
 
-  function stopPicking(): void {
-    if (pickTimer.current != null) window.clearTimeout(pickTimer.current)
-    pickTimer.current = null
-  }
-
-  useEffect(() => {
-    stopPicking()
-    lastPick.current = null
+  function clearPick(): void {
+    window.clearTimeout(pickTimer.current)
     setPicking(false)
     setPickHighlight(null)
     setPickedId(null)
     setEmptyWish(null)
-  }, [tab])
+  }
 
   useEffect(() => {
-    return () => {
-      if (pickTimer.current != null) window.clearTimeout(pickTimer.current)
-    }
-  }, [])
+    clearPick()
+    lastPick.current = null
+  }, [tab])
+
+  useEffect(() => () => window.clearTimeout(pickTimer.current), [])
 
   useEffect(() => {
     if (!pickedId) return
@@ -108,11 +101,7 @@ export function Games({ library, today, onOpenGame }: GamesProps) {
   }, [pickedId])
 
   const startPlaying = useCallback((game: Game) => {
-    stopPicking()
-    setPicking(false)
-    setPickHighlight(null)
-    setPickedId(null)
-    setEmptyWish(null)
+    clearPick()
     const undo = dispatch({
       type: 'log',
       target: { kind: 'existing', game },
@@ -129,26 +118,17 @@ export function Games({ library, today, onOpenGame }: GamesProps) {
   function chooseWish(next: Wish) {
     setWish(next)
     saveWish(next)
-    stopPicking()
-    setPicking(false)
-    setPickHighlight(null)
-    setPickedId(null)
-    setEmptyWish(null)
+    clearPick()
   }
 
   function pickOne() {
     if (picking) return
-    if (pool.length === 0) {
-      setPickedId(null)
-      setPickHighlight(null)
+    clearPick()
+    const chosen = pickGame(games, wish, Date.now(), Math.random, lastPick.current)
+    if (chosen === null) {
       setEmptyWish(wish)
       return
     }
-    const chosen = pickGame(games, wish, Date.now(), Math.random, lastPick.current)
-    if (chosen === null) return
-    setEmptyWish(null)
-    setPickedId(null)
-    setPickHighlight(null)
     if (pool.length === 1 || !motionAllowed()) {
       lastPick.current = chosen.id
       setPickedId(chosen.id)
@@ -159,7 +139,6 @@ export function Games({ library, today, onOpenGame }: GamesProps) {
     const totalShown = 11
     const tick = () => {
       if (step >= totalShown) {
-        pickTimer.current = null
         setPickHighlight(null)
         setPickedId(chosen.id)
         setPicking(false)

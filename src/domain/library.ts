@@ -4,8 +4,8 @@ import type { Action, Day, Game, GameId, Length, Library, Session, SessionId, St
 
 export const emptyLibrary: Library = { version: 1, games: [], sessions: [], timer: null }
 
-function titleKey(title: string): string {
-  return title.trim().toLowerCase()
+export function sameTitle(a: string, b: string): boolean {
+  return a.trim().toLowerCase() === b.trim().toLowerCase()
 }
 
 function clampProgress(value: number): number {
@@ -41,7 +41,7 @@ function findOrMake(library: Library, target: Target, now: number, newId: () => 
   }
   const title = target.title.trim()
   if (title === '') return null
-  const known = library.games.find(item => titleKey(item.title) === titleKey(title))
+  const known = library.games.find(item => sameTitle(item.title, title))
   if (known !== undefined) return { game: known, games: library.games }
   const game = makeGame(title, 'playing', now, newId)
   return { game, games: [...library.games, game] }
@@ -59,7 +59,7 @@ export function reduce(library: Library, action: Action, now: number, newId: () 
     case 'add': {
       const title = action.title.trim()
       if (title === '') return library
-      if (library.games.some(game => titleKey(game.title) === titleKey(title))) return library
+      if (library.games.some(game => sameTitle(game.title, title))) return library
       const game = makeGame(title, action.status ?? 'next', now, newId)
       return { ...library, games: [...library.games, game] }
     }
@@ -210,7 +210,7 @@ export function combine(mine: Library, other: Library): Library {
   const games = [...mine.games]
   const idInMine = new Map<GameId, GameId>()
   for (const game of other.games) {
-    const same = games.find(item => item.id === game.id || titleKey(item.title) === titleKey(game.title))
+    const same = games.find(item => item.id === game.id || sameTitle(item.title, game.title))
     if (same === undefined) games.push(game)
     // Not added up, because bringing the same games in twice must not double it.
     else if (game.playedBefore > same.playedBefore) games[games.indexOf(same)] = { ...same, playedBefore: game.playedBefore }

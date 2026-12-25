@@ -67,6 +67,16 @@ export function formatDay(day: Day, today: Day): string {
   return yearOf(day) === yearOf(today) ? base : `${base} ${yearOf(day)}`
 }
 
+/** `formatDay` for the middle of a sentence. */
+export function formatDayInText(day: Day, today: Day): string {
+  return formatDay(day, today).replace(/^(Today|Yesterday)$/, word => word.toLowerCase())
+}
+
+/** `1 day`, `2 days`. */
+export function counted(count: number, word: string): string {
+  return `${count} ${word}${count === 1 ? '' : 's'}`
+}
+
 export function formatMinutes(min: number): string {
   const hours = Math.floor(min / 60)
   const minutes = min % 60

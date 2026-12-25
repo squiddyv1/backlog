@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import type { ChangeEvent, FormEvent, KeyboardEvent as ReactKeyboardEvent } from 'react'
+import { sameTitle } from '../domain/library'
 import type { Game, Library, Status } from '../domain/types'
 import { useNames } from '../names'
 import { dispatch } from '../store'
@@ -13,8 +14,6 @@ interface GamePickerProps {
   status: Status
   label: string
 }
-
-const sameTitle = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase()
 
 export function GamePicker({ library, status, label }: GamePickerProps) {
   const id = useId()

@@ -1,24 +1,17 @@
-import { useLayoutEffect, useRef } from 'react'
 import type { ReactNode } from 'react'
 import { useActivity, usePerson } from '../activity'
 import type { PersonActivity } from '../activity'
-import { formatDay, formatMinutes } from '../domain/day'
+import { formatDay, formatDayInText, formatMinutes } from '../domain/day'
 import { itemDay } from '../domain/feed'
 import type { Activity, FeedItem, PlayedGame } from '../domain/feed'
-import type { Art, Day, Library } from '../domain/types'
+import { recentlyPlayed } from '../domain/library'
+import { statsOf } from '../domain/stats'
+import type { Art, Day } from '../domain/types'
 import { personHref } from '../route'
 import { Backdrop } from './Backdrop'
 import { Heatmap } from './Heatmap'
 import { Thumb } from './Thumb'
-
-function useHeadingFocus() {
-  const heading = useRef<HTMLHeadingElement>(null)
-  useLayoutEffect(() => {
-    window.scrollTo(0, 0)
-    heading.current?.focus({ preventScroll: true })
-  }, [])
-  return heading
-}
+import { useHeadingFocus } from './usePage'
 
 function backdropArt(art: PlayedGame['art']): Art {
   return art === null ? { kind: 'none' } : { kind: 'image', url: art.url, wide: art.wide, foundFor: null }
@@ -26,16 +19,11 @@ function backdropArt(art: PlayedGame['art']): Art {
 
 function itemArt(item: FeedItem): PlayedGame['art'] {
   if (item.kind === 'beaten') return item.game.art
-  const game = item.games.find((entry) => entry.art !== null)
-  return game?.art ?? null
+  return item.games.find((entry) => entry.art !== null)?.art ?? null
 }
 
 function itemsArt(items: FeedItem[]): Art {
-  for (const item of items) {
-    const art = itemArt(item)
-    if (art !== null) return backdropArt(art)
-  }
-  return { kind: 'none' }
+  return backdropArt(items.map(itemArt).find((art) => art !== null) ?? null)
 }
 
 function groupByDay(items: FeedItem[]): { day: Day; items: FeedItem[] }[] {
@@ -198,23 +186,6 @@ export function ActivityFeed({ today }: { today: Day }) {
   )
 }
 
-function lastPlayed(library: Library): { title: string; day: Day } | null {
-  const gameById = new Map(library.games.map((game) => [game.id, game]))
-  let latest: { title: string; day: Day; loggedAt: number } | null = null
-  for (const session of library.sessions) {
-    const game = gameById.get(session.gameId)
-    if (game === undefined) continue
-    if (
-      latest === null ||
-      session.day > latest.day ||
-      (session.day === latest.day && session.loggedAt > latest.loggedAt)
-    ) {
-      latest = { title: game.title, day: session.day, loggedAt: session.loggedAt }
-    }
-  }
-  return latest === null ? null : { title: latest.title, day: latest.day }
-}
-
 function PersonStatus({
   status,
   retry,
@@ -250,11 +221,8 @@ function PersonPage({ data, today }: { data: PersonActivity; today: Day }) {
   const heading = useHeadingFocus()
   const { person, items, library } = data
   const art = backdropArt(person.latest?.art ?? null)
-  const last = lastPlayed(library)
-  const lastText =
-    last === null
-      ? null
-      : `Last played ${last.title}, ${formatDay(last.day, today).replace(/^(Today|Yesterday)$/, (word) => word.toLowerCase())}`
+  const [latest] = recentlyPlayed(library)
+  const last = latest && statsOf(library).byGame.get(latest.id)?.last
 
   return (
     <div className="home feed-page">
@@ -265,7 +233,7 @@ function PersonPage({ data, today }: { data: PersonActivity; today: Day }) {
           <h1 className="log-title feed-title" tabIndex={-1} ref={heading}>
             {person.name}
           </h1>
-          {lastText !== null && <p className="feed-facts">{lastText}</p>}
+          {last && <p className="feed-facts">Last played {latest.title}, {formatDayInText(last, today)}</p>}
           <Heatmap library={library} today={today} readOnly />
           <section className="feed-lately" aria-labelledby="lately-title">
             <h2 className="feed-lately-title" id="lately-title">

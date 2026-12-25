@@ -17,7 +17,7 @@ export function DataMenu({ library, today }: DataMenuProps) {
   const mode = useMode()
   const menuRef = useRef<HTMLDivElement>(null)
   const fileRef = useRef<HTMLInputElement>(null)
-  const title = mode === 'sample' ? 'Your data' : account.kind === 'in' ? account.account.name : 'Your data'
+  const title = mode !== 'sample' && account.kind === 'in' ? account.account.name : 'Your data'
 
   function closeMenu() {
     menuRef.current?.hidePopover()
@@ -65,13 +65,8 @@ export function DataMenu({ library, today }: DataMenuProps) {
   async function loadFile(event: ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0]
     if (!file) return
-    let restored: Library | null = null
-    try {
-      restored = decode(await file.text())
-    } catch {
-      restored = null
-    }
-    if (!restored) {
+    const restored = await file.text().then(decode, () => null)
+    if (restored === null) {
       toast.show({ message: 'That file is not a Backlog backup. Nothing changed.' })
       return
     }

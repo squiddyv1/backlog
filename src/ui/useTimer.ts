@@ -1,4 +1,4 @@
-import { formatDay, formatMinutes, toDay } from '../domain/day'
+import { formatDay, formatDayInText, formatMinutes, toDay } from '../domain/day'
 import { isForgotten } from '../domain/timer'
 import type { Day, Library, SessionId, Target, Timer } from '../domain/types'
 import { currentLibrary, dispatch } from '../store'
@@ -12,7 +12,7 @@ export function useTimer(today: Day) {
   const toast = useToast()
 
   function askHowLong(library: Library, timer: Timer) {
-    const day = formatDay(toDay(new Date(timer.startedAt)), today).replace(/^(Today|Yesterday)$/, (word) => word.toLowerCase())
+    const day = formatDayInText(toDay(new Date(timer.startedAt)), today)
     toast.show({ message: `${titleOf(library, timer)} has been running since ${day}. Say how long you played first.` })
   }
 

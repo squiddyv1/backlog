@@ -2,7 +2,7 @@ import { Fragment, useEffect, useImperativeHandle, useRef, useState } from 'reac
 import { flushSync } from 'react-dom'
 import type { ChangeEvent, FormEvent, KeyboardEvent as ReactKeyboardEvent, Ref } from 'react'
 import { formatDay, formatMinutes } from '../domain/day'
-import { shelf } from '../domain/library'
+import { sameTitle, shelf } from '../domain/library'
 import { matchGames, parseLine, toIntent } from '../domain/parseLog'
 import type { Day, Game, Library, Target } from '../domain/types'
 import { useNames } from '../names'
@@ -26,8 +26,6 @@ type Option =
   | { kind: 'game'; key: string; game: Game }
   | { kind: 'name'; key: string; title: string }
   | { kind: 'typed'; key: 'typed'; title: string }
-
-const sameTitle = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase()
 
 const TAP_MINUTES = ['15m', '30m', '1h', '2h']
 
@@ -93,44 +91,21 @@ export function LogBar({ library, today, ref, onOpenGame }: LogBarProps) {
   const intent = toIntent(parsed, target, today)
 
   let buttonLabel = 'Log'
-  if (intent.kind === 'start') {
-    buttonLabel = 'Start timer'
-  } else if (intent.kind === 'stop') {
-    buttonLabel = intent.minutes != null ? `Log ${formatMinutes(intent.minutes)}` : 'Stop timer'
-  } else if (intent.kind === 'log') {
-    if (intent.minutes != null) {
-      buttonLabel = `Log ${formatMinutes(intent.minutes)}`
-    } else if (intent.progress != null) {
-      buttonLabel = `Set to ${intent.progress}%`
-    }
-  } else if (intent.kind === 'add') {
-    buttonLabel = 'Add to backlog'
-  } else if (intent.kind === 'open') {
-    buttonLabel = 'Open'
-  }
+  if (intent.kind === 'start') buttonLabel = 'Start timer'
+  else if (intent.kind === 'add') buttonLabel = 'Add to backlog'
+  else if (intent.kind === 'open') buttonLabel = 'Open'
+  else if (intent.kind !== 'empty' && intent.minutes !== null) buttonLabel = `Log ${formatMinutes(intent.minutes)}`
+  else if (intent.kind === 'stop') buttonLabel = 'Stop timer'
+  else if (intent.kind === 'log' && intent.progress !== null) buttonLabel = `Set to ${intent.progress}%`
 
-  const chips: { label: string }[] = []
+  const chips: string[] = []
   if (intent.kind === 'stop') {
-    if (running !== null) chips.push({ label: running.title })
-    if (parsed.minutes != null) chips.push({ label: formatMinutes(parsed.minutes) })
-  } else {
-    if (target?.kind === 'existing') {
-      chips.push({ label: target.game.title })
-    } else if (target?.kind === 'new') {
-      chips.push({ label: `${target.title} (new)` })
-    }
-    if (parsed.minutes != null) {
-      chips.push({ label: formatMinutes(parsed.minutes) })
-    }
-    if (parsed.progress != null) {
-      chips.push({ label: `${parsed.progress}%` })
-    }
-    if (parsed.day != null) {
-      chips.push({ label: formatDay(parsed.day, today) })
-    } else if (intent.kind === 'log') {
-      chips.push({ label: formatDay(intent.day, today) })
-    }
-  }
+    if (running !== null) chips.push(running.title)
+  } else if (target !== null) chips.push(target.kind === 'existing' ? target.game.title : `${target.title} (new)`)
+  if (parsed.minutes !== null) chips.push(formatMinutes(parsed.minutes))
+  if (parsed.progress !== null) chips.push(`${parsed.progress}%`)
+  const shownDay = parsed.day ?? (intent.kind === 'log' ? intent.day : null)
+  if (shownDay !== null) chips.push(formatDay(shownDay, today))
 
   useEffect(() => {
     if (window.matchMedia('(pointer: fine)').matches) {
@@ -256,8 +231,7 @@ export function LogBar({ library, today, ref, onOpenGame }: LogBarProps) {
     }
     if (intent.kind === 'add') {
       const title = intent.title.trim()
-      const exists = library.games.some((game) => game.title.trim().toLowerCase() === title.toLowerCase())
-      if (exists) {
+      if (library.games.some((game) => sameTitle(game.title, title))) {
         toast.show({ message: 'That game is already in your backlog.' })
       } else {
         const undo = dispatch({ type: 'add', title })
@@ -327,9 +301,9 @@ export function LogBar({ library, today, ref, onOpenGame }: LogBarProps) {
         {chips.length > 0 ? (
           <p className="log-parsed">
             {chips.map((chip, index) => (
-              <Fragment key={`${chip.label}-${index}`}>
+              <Fragment key={`${chip}-${index}`}>
                 {index > 0 && ', '}
-                <span>{chip.label}</span>
+                <span>{chip}</span>
               </Fragment>
             ))}
           </p>

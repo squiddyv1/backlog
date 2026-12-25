@@ -80,8 +80,8 @@ function startCloseness(wanted: string, found: string): 0 | 1 | 2 | null {
   return /^\d+$/.test(extra[0] ?? '') || a.length === 1 ? null : 2
 }
 
-export function bestMatch(wanted: string, results: ArtResult[]): ArtResult | null {
-  let best: { result: ArtResult; rank: number } | null = null
+export function bestMatch<T extends { name: string }>(wanted: string, results: T[]): T | null {
+  let best: { result: T; rank: number } | null = null
   for (const result of results) {
     const rank = closeness(wanted, result.name)
     if (rank !== null && (best === null || rank < best.rank)) best = { result, rank }
@@ -89,13 +89,8 @@ export function bestMatch(wanted: string, results: ArtResult[]): ArtResult | nul
   return best?.result ?? null
 }
 
-/** One Steam app that the store search found, with its app number when Steam gives one. */
-export interface SteamItem {
-  id: number | null
-  result: ArtResult
-}
-
-export async function findSteam(title: string): Promise<SteamItem[]> {
+/** The games Steam's store search finds, each with its app number. */
+export async function findSteam(title: string): Promise<(ArtResult & { id: number })[]> {
   const search = new URL('https://store.steampowered.com/api/storesearch/')
   // Steam finds nothing for a title with a dash between spaces, even its own.
   const term = title.replace(/\s+[-–—]+\s+/g, ' ')
@@ -111,21 +106,20 @@ export async function findSteam(title: string): Promise<SteamItem[]> {
     context: { language: 'english', country_code: 'US' },
     data_request: { include_assets: true },
   }))
-  return list(at(await getJson(items), 'response', 'store_items')).flatMap((item): SteamItem[] => {
-    const rawId = at(item, 'appid') ?? at(item, 'id')
-    const id = typeof rawId === 'number' ? rawId : null
+  return list(at(await getJson(items), 'response', 'store_items')).flatMap((item): (ArtResult & { id: number })[] => {
+    const id = at(item, 'appid') ?? at(item, 'id')
     const name = at(item, 'name')
     const format = at(item, 'assets', 'asset_url_format')
     const file = at(item, 'assets', 'library_hero_2x') ?? at(item, 'assets', 'library_hero')
     // Type 0 is a game. The rest are soundtracks, tools and add-ons.
-    if (at(item, 'type') !== 0 || typeof name !== 'string' || typeof format !== 'string' || typeof file !== 'string') return []
+    if (at(item, 'type') !== 0 || typeof name !== 'string' || typeof format !== 'string' || typeof file !== 'string' || typeof id !== 'number') return []
     const url = `https://shared.akamai.steamstatic.com/store_item_assets/${format.replace('${FILENAME}', file)}`
-    return [{ id, result: { name, url, wide: true, source: 'Steam' } }]
+    return [{ id, name, url, wide: true, source: 'Steam' }]
   })
 }
 
 export async function searchSteam(title: string): Promise<ArtResult[]> {
-  return (await findSteam(title)).map((item) => item.result)
+  return (await findSteam(title)).map(({ id: _, ...result }) => result)
 }
 
 function text(value: unknown): string | null {

@@ -1,24 +1,21 @@
-import { useEffect, useLayoutEffect, useMemo, useRef } from 'react'
+import { useLayoutEffect, useMemo, useRef } from 'react'
 import { yearsPlayed } from '../domain/activity'
-import { MONTHS, MONTH_NAMES, WEEKDAYS, WEEKDAY_NAMES, formatMinutes, weekday } from '../domain/day'
+import { MONTHS, MONTH_NAMES, WEEKDAYS, WEEKDAY_NAMES, counted, formatMinutes, weekday } from '../domain/day'
 import { reviewOf } from '../domain/year'
 import type { YearReview } from '../domain/year'
-import type { Art, Day, Game, Library } from '../domain/types'
+import type { Art, Day, Library } from '../domain/types'
 import { isChangingPage, play } from '../motion'
 import { gameHref, homeHref, yearHref } from '../route'
 import { Backdrop } from './Backdrop'
-import { prepareBackdrop } from './Picture'
+import { prepareOnHover } from './Picture'
 import { RowArt } from './RowArt'
 import { Thumb } from './Thumb'
+import { useHeadingFocus, usePageTitle } from './usePage'
 
 interface YearPageProps {
   year: number
   library: Library
   today: Day
-}
-
-function plural(count: number, one: string, many: string): string {
-  return count === 1 ? one : many
 }
 
 function plainDay(day: Day): string {
@@ -30,21 +27,8 @@ function weekdayDay(day: Day): string {
   return `${WEEKDAYS[weekday(day)] ?? ''} ${plainDay(day)}`
 }
 
-function backdropFor(games: YearReview['games']): Art {
-  for (const entry of games) {
-    if (entry.game.art.kind === 'image') return entry.game.art
-  }
-  return { kind: 'none' }
-}
-
-function thumbArt(game: Game): { url: string; wide: boolean } | null {
-  return game.art.kind === 'image' ? { url: game.art.url, wide: game.art.wide } : null
-}
-
 function summaryOf(review: YearReview, isCurrent: boolean): string {
-  const days = `${review.daysPlayed} ${plural(review.daysPlayed, 'day', 'days')}`
-  const games = `${review.gamesPlayed} ${plural(review.gamesPlayed, 'game', 'games')}`
-  return `${formatMinutes(review.minutes)} over ${days}${isCurrent ? ' so far' : ''}, in ${games}.`
+  return `${formatMinutes(review.minutes)} over ${counted(review.daysPlayed, 'day')}${isCurrent ? ' so far' : ''}, in ${counted(review.gamesPlayed, 'game')}.`
 }
 
 function compareText(review: YearReview, year: number, isCurrent: boolean, today: Day): string | null {
@@ -57,7 +41,7 @@ function compareText(review: YearReview, year: number, isCurrent: boolean, today
 }
 
 function streakText(streak: NonNullable<YearReview['streak']>): string {
-  const days = `${streak.days} ${plural(streak.days, 'day', 'days')}`
+  const days = counted(streak.days, 'day')
   if (streak.from === streak.to) return `${days}, ${plainDay(streak.from)}`
   return `${days}, ${plainDay(streak.from)} to ${plainDay(streak.to)}`
 }
@@ -67,7 +51,8 @@ export function YearPage({ year, library, today }: YearPageProps) {
   const currentYear = Number(today.slice(0, 4))
   const isCurrent = year === currentYear
   const empty = review.minutes === 0
-  const heading = useRef<HTMLHeadingElement>(null)
+  const heading = useHeadingFocus(year)
+  usePageTitle(`Your ${year}`)
   const root = useRef<HTMLElement>(null)
   const animated = useRef<number | null>(null)
 
@@ -75,18 +60,6 @@ export function YearPage({ year, library, today }: YearPageProps) {
     const listed = yearsPlayed(library, today)
     return listed.includes(year) ? listed : [...listed, year].sort((a, b) => b - a)
   }, [library.sessions, today, year])
-
-  useLayoutEffect(() => {
-    window.scrollTo(0, 0)
-    heading.current?.focus({ preventScroll: true })
-  }, [year])
-
-  useEffect(() => {
-    document.title = `Your ${year} - Backlog`
-    return () => {
-      document.title = 'Backlog'
-    }
-  }, [year])
 
   useLayoutEffect(() => {
     if (animated.current === year) return
@@ -112,7 +85,7 @@ export function YearPage({ year, library, today }: YearPageProps) {
 
   const top = review.games.slice(0, 5)
   const more = review.games.length - top.length
-  const art = backdropFor(review.games)
+  const art: Art = review.games.find(({ game }) => game.art.kind === 'image')?.game.art ?? { kind: 'none' }
   const compare = compareText(review, year, isCurrent, today)
   const monthMax = review.busiestMonth === null ? 0 : review.months[review.busiestMonth] ?? 0
   const monthName = review.busiestMonth === null ? '' : MONTH_NAMES[review.busiestMonth] ?? ''
@@ -164,20 +137,18 @@ export function YearPage({ year, library, today }: YearPageProps) {
                         <a
                           className="year-row-title"
                           href={gameHref(game.id)}
-                          onPointerEnter={() => void prepareBackdrop(game.art)}
-                          onPointerDown={() => void prepareBackdrop(game.art)}
-                          onFocus={() => void prepareBackdrop(game.art)}
+                          {...prepareOnHover(game.art)}
                         >
                           {game.title}
                         </a>
-                        <p className="year-row-days">on {days} {plural(days, 'day', 'days')}</p>
+                        <p className="year-row-days">on {counted(days, 'day')}</p>
                       </div>
                       <span className="year-row-time">{formatMinutes(minutes)}</span>
                     </li>
                   )
                 })}
               </ol>
-              {more > 0 && <p className="year-more">And {more} more {plural(more, 'game', 'games')}.</p>}
+              {more > 0 && <p className="year-more">And {counted(more, 'more game')}.</p>}
             </section>
 
             {review.busiestMonth !== null && (
@@ -246,13 +217,12 @@ export function YearPage({ year, library, today }: YearPageProps) {
             <ul className="year-beaten">
               {review.beaten.map(({ game, day, minutes }) => (
                 <li key={game.id} className="year-beaten-row">
-                  <Thumb art={thumbArt(game)} />
+                  <Thumb art={game.art.kind === 'image' ? game.art : null} />
                   <div className="year-beaten-main">
                     <a
                       className="year-beaten-title"
                       href={gameHref(game.id)}
-                      onPointerEnter={() => void prepareBackdrop(game.art)}
-                      onFocus={() => void prepareBackdrop(game.art)}
+                      {...prepareOnHover(game.art)}
                     >
                       {game.title}
                     </a>

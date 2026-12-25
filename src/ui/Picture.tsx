@@ -76,3 +76,9 @@ export function prepareBackdrop(art: Art): Promise<void> {
   if (prepared.size > MOST_PREPARED && oldest !== undefined) prepared.delete(oldest)
   return ready
 }
+
+/** For a link to a game. Its large picture is on the way before the click is done. */
+export function prepareOnHover(art: Art) {
+  const prepare = () => void prepareBackdrop(art)
+  return { onPointerEnter: prepare, onPointerDown: prepare, onFocus: prepare }
+}

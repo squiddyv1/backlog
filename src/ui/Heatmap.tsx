@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, ReactNode, SyntheticEvent } from 'react'
 import { LEVELS, activity, sessionsOn, streaks, yearsPlayed } from '../domain/activity'
 import type { Cell, Range } from '../domain/activity'
-import { addDays, formatDay, formatMinutes, parseDay } from '../domain/day'
+import { addDays, counted, formatDay, formatMinutes, parseDay } from '../domain/day'
 import type { Day, Game, GameId, Library, Session } from '../domain/types'
 import { dispatch } from '../store'
 import { isChangingPage, play } from '../motion'
@@ -27,10 +27,6 @@ interface HeatmapProps {
 interface HeatmapStyle extends CSSProperties {
   '--weeks': number
   minWidth: string
-}
-
-interface CellInfo {
-  cell: Cell
 }
 
 const STEPS = new Map([['ArrowLeft', -7], ['ArrowRight', 7], ['ArrowUp', -1], ['ArrowDown', 1]])
@@ -66,26 +62,15 @@ export function Heatmap({ library, today, gameId, readOnly, onLogToDay, onTrySam
   const empty = library.games.length === 0
 
   const cellMap = useMemo(() => {
-    const map = new Map<Day, CellInfo>()
-    for (const week of data.weeks) for (const cell of week) if (cell) map.set(cell.day, { cell })
+    const map = new Map<Day, Cell>()
+    for (const week of data.weeks) for (const cell of week) if (cell) map.set(cell.day, cell)
     return map
   }, [data])
 
-  let fallbackDay: Day | null = null
-  for (let w = data.weeks.length - 1; w >= 0 && !fallbackDay; w -= 1) {
-    const week = data.weeks[w]
-    if (!week) continue
-    for (let d = 6; d >= 0; d -= 1) {
-      const cell = week[d]
-      if (cell && !cell.future) {
-        fallbackDay = cell.day
-        break
-      }
-    }
-  }
-  const activeInfo = activeDay ? cellMap.get(activeDay) : undefined
-  const safeActiveDay =
-    activeInfo && !activeInfo.cell.future ? activeInfo.cell.day : (cellMap.has(today) ? today : fallbackDay)
+  const activeCell = activeDay ? cellMap.get(activeDay) : undefined
+  const tabDay = activeCell && !activeCell.future
+    ? activeCell.day
+    : cellMap.has(today) ? today : data.weeks.flat().findLast((cell) => cell?.future === false)?.day ?? null
 
   useLayoutEffect(() => {
     const element = scrollRef.current
@@ -102,7 +87,7 @@ export function Heatmap({ library, today, gameId, readOnly, onLogToDay, onTrySam
   }, [effectiveRangeKey])
 
   // The year draws itself from left to right once, and a day jumps when time is added to it.
-  const drawn = useRef<{ view: string; cells: Map<Day, CellInfo> } | null>(null)
+  const drawn = useRef<{ view: string; cells: Map<Day, Cell> } | null>(null)
   useLayoutEffect(() => {
     const view = `${effectiveRangeKey} ${activeGameId} ${today}`
     const old = drawn.current
@@ -112,8 +97,8 @@ export function Heatmap({ library, today, gameId, readOnly, onLogToDay, onTrySam
       if (!isChangingPage()) play(gridRef.current, [{ clipPath: 'inset(-6px 100% -6px -6px)' }, { clipPath: 'inset(-6px)' }], 700)
       return
     }
-    for (const [day, { cell }] of cellMap) {
-      if (cell.minutes <= (old.cells.get(day)?.cell.minutes ?? 0)) continue
+    for (const [day, cell] of cellMap) {
+      if (cell.minutes <= (old.cells.get(day)?.minutes ?? 0)) continue
       const square = gridRef.current.querySelector(`[data-day="${day}"]`)
       if (square) play(square, [{ transform: 'none' }, { transform: 'scale(1.9)', offset: 0.35 }, { transform: 'none' }], 480)
     }
@@ -130,26 +115,12 @@ export function Heatmap({ library, today, gameId, readOnly, onLogToDay, onTrySam
     return () => window.removeEventListener('keydown', handleEscape)
   }, [selectedDay])
 
-  function handleRangeChange(value: string) {
-    setRangeKey(value)
-  }
-
-  function handleGameChange(value: string) {
-    if (value === 'all') {
-      setGameFilter(null)
-      return
-    }
-    const game = library.games.find((item) => item.id === value)
-    setGameFilter(game ? game.id : null)
-  }
-
   function toggleSelected(day: Day) {
     setSelectedDay((current) => (current === day ? null : day))
   }
 
   function moveTo(day: Day) {
-    const info = cellMap.get(day)
-    if (!info || info.cell.future) return
+    if (cellMap.get(day)?.future !== false) return
     setActiveDay(day)
     const element = gridRef.current?.querySelector(`[data-day="${day}"]`)
     if (element instanceof HTMLElement) element.focus()
@@ -179,7 +150,7 @@ export function Heatmap({ library, today, gameId, readOnly, onLogToDay, onTrySam
 
   function handleGridClick(event: SyntheticEvent) {
     const day = dayOf(event)
-    if (day === null || cellMap.get(day)?.cell.future !== false) return
+    if (day === null || cellMap.get(day)?.future !== false) return
     moveTo(day)
     toggleSelected(day)
   }
@@ -188,7 +159,7 @@ export function Heatmap({ library, today, gameId, readOnly, onLogToDay, onTrySam
     const day = dayOf(event)
     if (day === null) return
     setHoveredDay(day)
-    if (cellMap.get(day)?.cell.future === false) setActiveDay(day)
+    if (cellMap.get(day)?.future === false) setActiveDay(day)
   }
 
   function removeSession(session: Session, game: Game) {
@@ -207,23 +178,15 @@ export function Heatmap({ library, today, gameId, readOnly, onLogToDay, onTrySam
   } else {
     const span = effectiveRangeKey === 'trailing' ? 'in the last year' : `in ${effectiveRangeKey}`
     totalText = data.totalMinutes === 0 ? `Nothing played ${span}` : <><CountUp key={`${effectiveRangeKey} ${activeGameId}`} value={data.totalMinutes} format={formatMinutes} /> {span}</>
-    if (hoveredDay && cellMap.has(hoveredDay)) {
-      const info = cellMap.get(hoveredDay)
-      if (!info) {
-        lineText = formatDay(hoveredDay, today)
-      } else if (info.cell.minutes <= 0) {
-        lineText = `${formatDay(hoveredDay, today)}. Nothing logged.`
-      } else {
-        const titles: string[] = []
-        for (const item of sessionsOn(library, hoveredDay, activeGameId)) {
-          if (!titles.includes(item.game.title)) titles.push(item.game.title)
-        }
-        const detail = titles.length > 0 ? `${formatMinutes(info.cell.minutes)}. ${titles.join(', ')}.` : `${formatMinutes(info.cell.minutes)}.`
-        lineText = `${formatDay(hoveredDay, today)}. ${detail}`
-      }
+    const hovered = hoveredDay ? cellMap.get(hoveredDay) : undefined
+    if (hovered) {
+      const titles = new Set(sessionsOn(library, hovered.day, activeGameId).map(({ game }) => game.title))
+      const detail = hovered.minutes > 0 ? `${formatMinutes(hovered.minutes)}. ${[...titles].join(', ')}.` : 'Nothing logged.'
+      lineText = `${formatDay(hovered.day, today)}. ${detail}`
+    } else if (data.totalMinutes === 0) {
+      lineText = 'Logged time shows up here.'
     } else {
-      const dayWord = data.daysPlayed === 1 ? 'day' : 'days'
-      lineText = data.totalMinutes === 0 ? 'Logged time shows up here.' : `${data.daysPlayed} ${dayWord} played.${gameId ? '' : ` ${streak.current} day streak, best ${streak.longest}.`}`
+      lineText = `${counted(data.daysPlayed, 'day')} played.${gameId ? '' : ` ${streak.current} day streak, best ${streak.longest}.`}`
     }
   }
 
@@ -232,7 +195,6 @@ export function Heatmap({ library, today, gameId, readOnly, onLogToDay, onTrySam
     minWidth: `${40 + 4 + data.weeks.length * 13 + Math.max(0, data.weeks.length - 1) * 3}px`,
   }
 
-  const selectedInfo = selectedDay ? cellMap.get(selectedDay) : undefined
   const selectedSessions = selectedDay ? sessionsOn(library, selectedDay, activeGameId) : []
   const linkYear = effectiveRangeKey === 'trailing' ? Number(today.slice(0, 4)) : Number(effectiveRangeKey)
   const showYearLink = onYearClick !== undefined && !gameId && !readOnly && !empty
@@ -252,7 +214,7 @@ export function Heatmap({ library, today, gameId, readOnly, onLogToDay, onTrySam
         <div className="activity-filters">
           <label>
             <span className="visually-hidden">Range</span>
-            <select className="select" value={effectiveRangeKey} onChange={(event) => handleRangeChange(event.target.value)}>
+            <select className="select" value={effectiveRangeKey} onChange={(event) => setRangeKey(event.target.value)}>
               <option value="trailing">Last 12 months</option>
               {years.map((year) => (
                 <option key={year} value={String(year)}>
@@ -264,7 +226,7 @@ export function Heatmap({ library, today, gameId, readOnly, onLogToDay, onTrySam
           {!gameId && (
             <label>
               <span className="visually-hidden">Game</span>
-              <select className="select" value={activeGameId ?? 'all'} onChange={(event) => handleGameChange(event.target.value)}>
+              <select className="select" value={activeGameId ?? 'all'} onChange={(event) => setGameFilter(event.target.value === 'all' ? null : event.target.value as GameId)}>
                 <option value="all">All games</option>
                 {sortedGames.map((game) => (
                   <option key={game.id} value={game.id}>
@@ -310,7 +272,7 @@ export function Heatmap({ library, today, gameId, readOnly, onLogToDay, onTrySam
               </span>
             ))}
           </div>
-          <HeatmapGrid weeks={data.weeks} today={today} selectedDay={selectedDay} tabDay={safeActiveDay} gridRef={gridRef} />
+          <HeatmapGrid weeks={data.weeks} today={today} selectedDay={selectedDay} tabDay={tabDay} gridRef={gridRef} />
         </div>
       </div>
       <div className="legend" aria-label="Activity levels">
@@ -326,7 +288,7 @@ export function Heatmap({ library, today, gameId, readOnly, onLogToDay, onTrySam
         ))}
         <span>More</span>
       </div>
-      {selectedDay && selectedInfo && (
+      {selectedDay && cellMap.has(selectedDay) && (
         <div
           className="day"
           onKeyDown={(event) => {

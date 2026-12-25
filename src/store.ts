@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from 'react'
 import type { Saved } from './domain/account'
 import { changeBetween } from './domain/change'
-import { decode, decodeValue, encode } from './domain/codec'
+import { decode, decodeValue, encode, isRecord } from './domain/codec'
 import { toDay } from './domain/day'
 import { combine, emptyLibrary, rebase, reduce, revert } from './domain/library'
 import { sampleLibrary } from './domain/sample'
@@ -53,7 +53,7 @@ function newId(): string {
 }
 
 function readSaved(value: unknown): Saved | null {
-  if (typeof value !== 'object' || value === null || !('revision' in value) || !('library' in value)) return null
+  if (!isRecord(value)) return null
   const library = decodeValue(value.library)
   return typeof value.revision === 'number' && library !== null ? { revision: value.revision, library } : null
 }
@@ -68,7 +68,7 @@ function readCache(accountId: string): Omit<Own, 'accountId' | 'onSignedOut'> | 
     const value: unknown = JSON.parse(localStorage.getItem(cacheKey(accountId)) ?? 'null')
     const saved = readSaved(value)
     if (saved === null) return null
-    const base = typeof value === 'object' && value !== null && 'base' in value ? decodeValue(value.base) : null
+    const base = isRecord(value) ? decodeValue(value.base) : null
     return { ...saved, base: base ?? saved.library }
   } catch {
     return null

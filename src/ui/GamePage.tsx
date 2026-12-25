@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useArt } from '../art'
 import type { ArtStatus } from '../art'
-import { formatDay, formatMinutes, parseAmount } from '../domain/day'
+import { formatDay, formatDayInText, formatMinutes, parseAmount } from '../domain/day'
 import { statsOf, totalMinutes } from '../domain/stats'
 import { elapsedMinutes, isForgotten } from '../domain/timer'
 import { STATUSES, STATUS_LABEL } from '../domain/types'
@@ -15,6 +15,7 @@ import { ProgressMeter } from './ProgressMeter'
 import { TimerPanel, useTimerNow } from './TimerStrip'
 import { useToast } from './Toast'
 import { useGameActions } from './useGameActions'
+import { useHeadingFocus, usePageTitle } from './usePage'
 import { useTimer } from './useTimer'
 
 const SHORT_LIST = 8
@@ -86,7 +87,8 @@ export function GamePage({ game, library, today }: GamePageProps) {
   const [shownProgress, setShownProgress] = useState(game.progress)
   const [pickingArt, setPickingArt] = useState(false)
   const [allSessions, setAllSessions] = useState(false)
-  const heading = useRef<HTMLHeadingElement>(null)
+  const heading = useHeadingFocus()
+  usePageTitle(game.title)
   const timer = library.timer?.gameId === game.id ? library.timer : null
   const now = useTimerNow(timer)
   const forgotten = timer !== null && isForgotten(timer, now)
@@ -97,18 +99,6 @@ export function GamePage({ game, library, today }: GamePageProps) {
   const note = useDraft(game.note, (next) => dispatch({ type: 'edit', id: game.id, patch: { note: next } }))
 
   useEffect(() => setShownProgress(game.progress), [game.progress])
-
-  useLayoutEffect(() => {
-    window.scrollTo(0, 0)
-    heading.current?.focus({ preventScroll: true })
-  }, [])
-
-  useEffect(() => {
-    document.title = `${game.title} - Backlog`
-    return () => {
-      document.title = 'Backlog'
-    }
-  }, [game.title])
 
   function removeSession(session: Session) {
     const undo = dispatch({ type: 'removeSession', id: session.id })
@@ -131,7 +121,7 @@ export function GamePage({ game, library, today }: GamePageProps) {
   const facts = [
     game.platform,
     total > 0 ? `${formatMinutes(total)} in total` : 'not played yet',
-    last ? `last played ${formatDay(last, today).replace(/^(Today|Yesterday)$/, (day) => day.toLowerCase())}` : '',
+    last ? `last played ${formatDayInText(last, today)}` : '',
   ].filter((part) => part !== '')
   const platforms = [...new Set(library.games.map((item) => item.platform).filter((item) => item !== ''))].sort()
   const sessions = [...(stats?.sessions ?? [])]

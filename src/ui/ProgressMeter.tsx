@@ -1,20 +1,15 @@
-import { useEffect, useImperativeHandle, useRef, useState } from 'react'
-import type { CSSProperties, Ref } from 'react'
-
-export interface ProgressMeterHandle {
-  commit: () => void
-}
+import { useEffect, useRef, useState } from 'react'
+import type { CSSProperties } from 'react'
 
 interface ProgressMeterProps {
   value: number
   label: string
   id?: string
-  ref?: Ref<ProgressMeterHandle>
   onCommit: (value: number) => void
   onDraftChange?: (value: number) => void
 }
 
-export function ProgressMeter({ value, label, id, ref, onCommit, onDraftChange }: ProgressMeterProps) {
+export function ProgressMeter({ value, label, id, onCommit, onDraftChange }: ProgressMeterProps) {
   const [draft, setDraft] = useState(value)
   const latest = useRef(value)
   const dirty = useRef(false)
@@ -30,8 +25,6 @@ export function ProgressMeter({ value, label, id, ref, onCommit, onDraftChange }
     dirty.current = false
     if (latest.current !== value) onCommit(latest.current)
   }
-
-  useImperativeHandle(ref, () => ({ commit }))
 
   const style = { '--value': `${draft}%` } as CSSProperties
 

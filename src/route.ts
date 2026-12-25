@@ -4,9 +4,11 @@ import { changePage } from './motion'
 
 export type ActivityRoute = { kind: 'feed' } | { kind: 'person'; id: string }
 
+const inLibrary = () => (homeHref() === '#sample' ? '#sample/' : '#')
+
 /** `#game/<id>` in your own library, `#sample/game/<id>` in the sample. */
 export function gameHref(id: GameId): string {
-  return `${homeHref() === '#sample' ? '#sample/' : '#'}game/${encodeURIComponent(id)}`
+  return `${inLibrary()}game/${encodeURIComponent(id)}`
 }
 
 export function homeHref(): string {
@@ -19,22 +21,24 @@ export function activityHref(): string {
 
 /** `#year/<year>` in your own library, `#sample/year/<year>` in the sample. */
 export function yearHref(year: number): string {
-  return `${homeHref() === '#sample' ? '#sample/' : '#'}year/${year}`
+  return `${inLibrary()}year/${year}`
 }
 
 export function personHref(id: string): string {
   return `#activity/${encodeURIComponent(id)}`
 }
 
-function gameIdIn(hash: string): string | null {
-  const id = /^#(?:sample\/)?game\/(.+)$/.exec(hash)?.[1]
-  if (id === undefined) return null
+/** The part of an address that `pattern` holds, or null when it doesn't fit or can't be read. */
+function partOf(hash: string, pattern: RegExp): string | null {
+  const part = pattern.exec(hash)?.[1]
   try {
-    return decodeURIComponent(id)
+    return part === undefined ? null : decodeURIComponent(part)
   } catch {
     return null
   }
 }
+
+const gameIdIn = (hash: string) => partOf(hash, /^#(?:sample\/)?game\/(.+)$/)
 
 const listeners = new Set<() => void>()
 /** What is on screen. It follows the address, one page change behind while the change is drawn. */
@@ -70,25 +74,16 @@ export function useRouteGameId(): string | null {
   return gameIdIn(useHash())
 }
 
-function yearIn(hash: string): number | null {
-  const digits = /^#(?:sample\/)?year\/(\d{4})$/.exec(hash)?.[1]
-  return digits === undefined ? null : Number(digits)
-}
-
 /** The year whose review is open, or null on the main page. */
 export function useRouteYear(): number | null {
-  return yearIn(useHash())
+  const year = partOf(useHash(), /^#(?:sample\/)?year\/(\d{4})$/)
+  return year === null ? null : Number(year)
 }
 
 function parseActivityHash(hash: string): ActivityRoute | null {
   if (hash === '#activity') return { kind: 'feed' }
-  const raw = /^#activity\/(.+)$/.exec(hash)?.[1]
-  if (raw === undefined) return null
-  try {
-    return { kind: 'person', id: decodeURIComponent(raw) }
-  } catch {
-    return null
-  }
+  const id = partOf(hash, /^#activity\/(.+)$/)
+  return id === null ? null : { kind: 'person', id }
 }
 
 export function useActivityRoute(): ActivityRoute | null {

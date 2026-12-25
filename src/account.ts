@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react'
 import type { Account, AuthProblem } from './domain/account'
+import { isRecord } from './domain/codec'
 import { cachedRevision, closeLibrary, flush, openLibrary, receive, refresh } from './store'
 
 /** `unknown` until the server or this browser's memory says who is here. */
@@ -17,11 +18,8 @@ const listeners = new Set<() => void>()
 let state: AccountState = { kind: 'unknown' }
 
 function isAccount(value: unknown): value is Account {
-  return typeof value === 'object' && value !== null
-    && 'id' in value && typeof value.id === 'string'
-    && 'name' in value && typeof value.name === 'string'
-    && 'onboarded' in value && typeof value.onboarded === 'boolean'
-    && 'shared' in value && typeof value.shared === 'boolean'
+  return isRecord(value) && typeof value.id === 'string' && typeof value.name === 'string'
+    && typeof value.onboarded === 'boolean' && typeof value.shared === 'boolean'
 }
 
 function remembered(): Account | null {
@@ -69,10 +67,9 @@ export async function checkAccount(): Promise<void> {
     window.firstAnswer = undefined
     if (!response.ok) throw new Error(`Session check answered ${response.status}`)
     const body: unknown = await response.json()
-    const account = typeof body === 'object' && body !== null && 'account' in body ? body.account : undefined
-    if (isAccount(account)) {
-      enter(account)
-      if (typeof body === 'object' && body !== null && 'saved' in body && body.saved !== null) receive(account.id, body.saved)
+    if (isRecord(body) && isAccount(body.account)) {
+      enter(body.account)
+      if (body.saved !== null) receive(body.account.id, body.saved)
       void flush()
     } else leave()
   } catch {
@@ -87,14 +84,14 @@ async function authenticate(path: string, name: string, password: string): Promi
   try {
     const response = await post(path, { name, password })
     const body: unknown = await response.json()
-    if (typeof body !== 'object' || body === null) return { error: 'unreachable' }
-    if ('account' in body && isAccount(body.account)) {
+    if (!isRecord(body)) return { error: 'unreachable' }
+    if (isAccount(body.account)) {
       enter(body.account)
       void refresh()
       return null
     }
-    const error = 'error' in body ? body.error : null
-    if (error === 'wait') return { error, seconds: 'seconds' in body && typeof body.seconds === 'number' ? body.seconds : 30 }
+    const { error } = body
+    if (error === 'wait') return { error, seconds: typeof body.seconds === 'number' ? body.seconds : 30 }
     if (error === 'bad-name' || error === 'bad-password' || error === 'name-taken' || error === 'wrong') return { error }
   } catch {
     // Handled below, like any answer that makes no sense.

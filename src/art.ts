@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { isRecord } from './domain/codec'
 import { recentlyPlayed } from './domain/library'
 import type { Art, Game, Library } from './domain/types'
 import { dispatch } from './store'
@@ -16,11 +17,8 @@ interface Found {
 }
 
 function isOption(value: unknown): value is ArtOption {
-  return typeof value === 'object' && value !== null
-    && 'name' in value && typeof value.name === 'string'
-    && 'url' in value && typeof value.url === 'string' && value.url.startsWith('https://')
-    && 'wide' in value && typeof value.wide === 'boolean'
-    && 'source' in value && typeof value.source === 'string'
+  return isRecord(value) && typeof value.name === 'string' && typeof value.source === 'string' && typeof value.wide === 'boolean'
+    && typeof value.url === 'string' && value.url.startsWith('https://')
 }
 
 /** Asks the helper that runs next to the app. See server/art.ts. */
@@ -28,11 +26,9 @@ export async function findArt(title: string, signal: AbortSignal): Promise<Found
   const response = await fetch(`api/art?title=${encodeURIComponent(title)}`, { signal })
   if (!response.ok) throw new Error(`Art lookup answered ${response.status}`)
   const body: unknown = await response.json()
-  if (typeof body !== 'object' || body === null || !('results' in body) || !Array.isArray(body.results)) {
-    throw new Error('Art lookup gave an unexpected answer')
-  }
+  if (!isRecord(body) || !Array.isArray(body.results)) throw new Error('Art lookup gave an unexpected answer')
   return {
-    match: 'match' in body && isOption(body.match) ? body.match : null,
+    match: isOption(body.match) ? body.match : null,
     results: body.results.filter(isOption),
   }
 }

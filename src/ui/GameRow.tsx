@@ -5,7 +5,7 @@ import { totalMinutes } from '../domain/stats'
 import type { GameStats } from '../domain/stats'
 import type { Day, Game } from '../domain/types'
 import { gameHref } from '../route'
-import { prepareBackdrop } from './Picture'
+import { prepareOnHover } from './Picture'
 import { ProgressMeter } from './ProgressMeter'
 import { RowArt } from './RowArt'
 import { useGameActions } from './useGameActions'
@@ -42,9 +42,7 @@ export const GameRow = memo(function GameRow({ game, stats, today, highlighted, 
         <a
           className="game-title"
           href={gameHref(game.id)}
-          onPointerEnter={() => void prepareBackdrop(game.art)}
-          onPointerDown={() => void prepareBackdrop(game.art)}
-          onFocus={() => void prepareBackdrop(game.art)}
+          {...prepareOnHover(game.art)}
           onClick={(event) => {
             if (event.metaKey || event.ctrlKey || event.shiftKey) return
             event.preventDefault()
