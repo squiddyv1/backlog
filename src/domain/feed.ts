@@ -139,6 +139,10 @@ function addedItems(personId: string, library: Library, today: Day, gameById: Ma
   return items
 }
 
+export function newestFirst(a: FeedItem, b: FeedItem): number {
+  return itemDay(b).localeCompare(itemDay(a)) || b.at - a.at
+}
+
 export function feedOf(personId: string, library: Library, today: Day): FeedItem[] {
   const gameById = new Map(library.games.map(game => [game.id, game]))
   const items = [
@@ -146,13 +150,7 @@ export function feedOf(personId: string, library: Library, today: Day): FeedItem
     ...beatenItems(personId, library, today, gameById),
     ...addedItems(personId, library, today, gameById),
   ]
-  items.sort((a, b) => {
-    const dayA = itemDay(a)
-    const dayB = itemDay(b)
-    if (dayA !== dayB) return dayA < dayB ? 1 : -1
-    return b.at - a.at
-  })
-  return items
+  return items.sort(newestFirst)
 }
 
 export function personOf(id: string, name: string, library: Library, today: Day): Person {

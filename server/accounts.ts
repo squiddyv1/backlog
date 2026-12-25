@@ -4,7 +4,7 @@ import { dirname } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { NAME_LENGTH, PASSWORD_LENGTH } from '../src/domain/account.ts'
 import type { Account, Saved } from '../src/domain/account.ts'
-import { decode, encode } from '../src/domain/codec.ts'
+import { decode } from '../src/domain/codec.ts'
 import type { Library } from '../src/domain/types.ts'
 
 export type RegisterResult =
@@ -178,7 +178,7 @@ export function openAccounts(path: string, clock: () => number = Date.now): Acco
   )
   const insertSession = db.prepare('INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)')
   const selectSession = db.prepare(
-    'SELECT users.id AS id, users.name AS name, users.onboarded AS onboarded, users.shared AS shared FROM sessions JOIN users ON users.id = sessions.user_id WHERE sessions.token_hash = ?',
+    'SELECT users.id AS id, users.name AS name, users.onboarded AS onboarded, users.shared AS shared FROM sessions JOIN users ON users.id = sessions.user_id WHERE sessions.token_hash = ? AND sessions.expires_at > ?',
   )
   const deleteSession = db.prepare('DELETE FROM sessions WHERE token_hash = ?')
   const deleteExpiredSessions = db.prepare('DELETE FROM sessions WHERE expires_at <= ?')
@@ -193,6 +193,8 @@ export function openAccounts(path: string, clock: () => number = Date.now): Acco
   const updatePassword = db.prepare('UPDATE users SET password_hash = ?, password_salt = ? WHERE id = ?')
   const selectShared = db.prepare('SELECT id, name, revision FROM users WHERE shared = 1 ORDER BY name_key')
 
+  /** The library each account has now, so it isn't unpacked again for every request. The revision tells whether it still holds. */
+  const unpacked = new Map<string, Saved>()
   const attempts = new Map<string, Attempt>()
   const now = () => clock()
   deleteExpiredSessions.run(now())
@@ -228,7 +230,7 @@ export function openAccounts(path: string, clock: () => number = Date.now): Acco
     const created = now()
     db.exec('BEGIN IMMEDIATE')
     try {
-      insertUser.run(id, trimmed, key, hash, salt, encode(EMPTY_LIBRARY), created)
+      insertUser.run(id, trimmed, key, hash, salt, JSON.stringify(EMPTY_LIBRARY), created)
       insertSession.run(tokenHash(token), id, created + SESSION_MS)
       db.exec('COMMIT')
     } catch (error) {
@@ -277,8 +279,7 @@ export function openAccounts(path: string, clock: () => number = Date.now): Acco
 
   function accountFor(token: string): Account | null {
     if (token === '') return null
-    deleteExpiredSessions.run(now())
-    const row = selectSession.get(tokenHash(token))
+    const row = selectSession.get(tokenHash(token), now())
     return row === undefined ? null : toAccount(row)
   }
 
@@ -287,6 +288,8 @@ export function openAccounts(path: string, clock: () => number = Date.now): Acco
   }
 
   function readLibrary(userId: string): Saved {
+    const ready = unpacked.get(userId)
+    if (ready !== undefined && ready.revision === revisionOf(userId)) return ready
     const row = selectLibrary.get(userId)
     if (row === undefined) throw new Error('Account not found')
     const revision = Number(row.revision)
@@ -294,7 +297,9 @@ export function openAccounts(path: string, clock: () => number = Date.now): Acco
     if (!Number.isInteger(revision) || typeof text !== 'string') throw new Error('Library row is malformed')
     const library = decode(text)
     if (library === null) throw new Error('Stored library is invalid')
-    return { revision, library }
+    const saved = { revision, library }
+    unpacked.set(userId, saved)
+    return saved
   }
 
   function revisionOf(userId: string): number {
@@ -302,9 +307,11 @@ export function openAccounts(path: string, clock: () => number = Date.now): Acco
   }
 
   function saveLibrary(userId: string, revision: number, library: Library): SaveResult {
-    const row = updateLibrary.get(encode(library), userId, revision)
-    if (row !== undefined) return { ok: true, revision: Number(row.revision) }
-    return { ok: false, saved: readLibrary(userId) }
+    const row = updateLibrary.get(JSON.stringify(library), userId, revision)
+    if (row === undefined) return { ok: false, saved: readLibrary(userId) }
+    const next = Number(row.revision)
+    unpacked.set(userId, { revision: next, library })
+    return { ok: true, revision: next }
   }
 
   async function setPassword(name: string, password: string): Promise<SetPasswordResult> {

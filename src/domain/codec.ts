@@ -1,7 +1,7 @@
 import { parseDay } from './day.ts'
 import { STATUSES, type Art, type Game, type GameId, type Length, type Library, type Session, type SessionId, type Status, type Timer } from './types.ts'
 
-function isRecord(value: unknown): value is Record<string, unknown> {
+export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
