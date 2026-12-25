@@ -63,11 +63,11 @@ Types are in `src/domain/types.ts`. All functions are pure. `now` and `today` ar
   - `startTimer` moves the game to `playing` like a log does. A timer that runs for another game is stopped and logged first, unless it is forgotten. Then nothing changes.
   - `stopTimer` logs the measured time, or the minutes it is given, on the day the timer was started. Under a minute logs nothing. The session gets the timer's id, so two devices that stop the same timer log it once.
 - `combine` keeps the larger `playedBefore` of a game that both libraries have.
+- `shelf(library, status: Status): Game[]`. `playing` sorts by last played, newest first, with never-played by `addedAt`. The others sort by `addedAt`, newest first.
+- `recentlyPlayed(library): Game[]` gives every game, the one played last first.
 
 `src/domain/timer.ts`
 - `elapsedMinutes(timer, now)`, `isForgotten(timer, now)` (8 hours or more) and `sessionOf(timer, minutes, now)`.
-- `minutesByGame(library): Map<GameId, number>` and `lastPlayed(library): Map<GameId, Day>`
-- `shelf(library, status: Status): Game[]`. `playing` sorts by last played, newest first, with never-played by `addedAt`. The others sort by `addedAt`, newest first.
 
 `src/domain/activity.ts`
 - `LEVELS: { level: 0|1|2|3|4; min: number; label: string }[]` with minimums 0, 1, 30, 90, 180 and labels `Nothing`, `Under 30m`, `30m to 1h 30m`, `1h 30m to 3h`, `3h or more`. `levelOf(minutes)` reads that table.
@@ -83,8 +83,7 @@ Types are in `src/domain/types.ts`. All functions are pure. `now` and `today` ar
 - `sessionsOn(library, day, gameId: GameId | null): { session: Session; game: Game }[]`, newest `loggedAt` first.
 
 `src/domain/stats.ts`
-- `statsOf(library): Stats` counts minutes, last day and sessions per game and per day in one pass, and remembers the answer until a session changes.
-
+- `statsOf(library): Stats` counts minutes, last day and sessions per game and per day in one pass, and remembers the answer until a session changes. The server's feed uses it too.
 - `totalMinutes(game, stats)` adds `playedBefore`. Use it wherever a game's total is shown. Time played before has no day, so it is never in a heatmap, a streak or a year.
 
 `src/domain/year.ts`
@@ -94,7 +93,7 @@ Types are in `src/domain/types.ts`. All functions are pure. `now` and `today` ar
 - `candidates(games, wish)` and `pickGame(games, wish, now, random, last)`. An evening is up to 5 hours, a weekend up to 15, a long one 30 or more. A game without a known length fits none of these. A game's chance grows with each month it waits, up to twelve times that of a new one, and the last pick isn't given twice in a row.
 
 `src/domain/codec.ts`
-- `encode(library): string` pretty-prints JSON.
+- `encode(library): string` pretty-prints JSON for backups.
 - `decode(text: string): Library | null` treats the text as untrusted. It checks every field and clamps nothing. Fields it does not know are ignored, and fields that came later may be missing, so backups from older versions still load. Any bad field, duplicate id, or session with an unknown game gives `null`.
 
 `src/domain/sample.ts`

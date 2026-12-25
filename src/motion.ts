@@ -1,7 +1,6 @@
 import { useEffect, useLayoutEffect, useRef } from 'react'
 import { flushSync } from 'react-dom'
 import type { RefObject } from 'react'
-import type { Game } from './domain/types'
 
 const EASE = 'cubic-bezier(0.2, 0.8, 0.2, 1)'
 const reduced = window.matchMedia('(prefers-reduced-motion: reduce)')
@@ -71,8 +70,8 @@ export function changePage(gameId: string | null, opening: boolean, show: () => 
 
 const MOST_STAGGERED = 10
 
-/** Rows slide to their new place when the order of `games` changes, and come in one after another when `list` changes. */
-export function useListMotion(ref: RefObject<HTMLElement | null>, list: string, games: Game[]): void {
+/** Rows slide to their new place when the order changes, and come in one after another when `list` changes. */
+export function useListMotion(ref: RefObject<HTMLElement | null>, list: string): void {
   const before = useRef<{ list: string; tops: Map<string, number> } | null>(null)
 
   useLayoutEffect(() => {
@@ -95,7 +94,7 @@ export function useListMotion(ref: RefObject<HTMLElement | null>, list: string, 
         play(row, [{ transform: `translateY(${oldTop - top}px)` }, { transform: 'none' }], 360)
       }
     })
-  }, [ref, list, games])
+  })
 }
 
 const scrollTimelines = CSS.supports('animation-timeline: scroll()')

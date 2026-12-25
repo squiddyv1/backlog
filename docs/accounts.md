@@ -5,7 +5,7 @@ Several people use one copy of the app. Each has a name, a password and their ow
 ## Server
 
 - `server/main.ts` serves `dist/` and the API with `node:http`. It runs with plain `node server/main.ts`. Settings come from the environment: `PORT` (4173), `HOST` (127.0.0.1), `BACKLOG_DATA` (`data/backlog.db`).
-- `server/accounts.ts` holds the accounts, sign-ins and libraries on top of `node:sqlite`. It knows nothing about HTTP.
+- `server/accounts.ts` holds the accounts, sign-ins and libraries on top of `node:sqlite`. It knows nothing about HTTP. It keeps each library it has read in memory, and uses that one for as long as the revision in the database is the same.
 - `server/api.ts` maps requests to it. In development Vite mounts the same handler.
 - `server/lookups.ts` answers for names, art and pictures. What the stores said is kept in `lookups/` next to the database, and that folder can be thrown away at any time.
 - `server/files.ts` reads and compresses `dist/` once at the start, so a new build needs a restart.
