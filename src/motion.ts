@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef } from 'react'
 import { flushSync } from 'react-dom'
 import type { RefObject } from 'react'
+import type { Game } from './domain/types'
 
 const EASE = 'cubic-bezier(0.2, 0.8, 0.2, 1)'
 const reduced = window.matchMedia('(prefers-reduced-motion: reduce)')
@@ -70,27 +71,31 @@ export function changePage(gameId: string | null, opening: boolean, show: () => 
 
 const MOST_STAGGERED = 10
 
-/** Rows slide to their new place when the order changes, and come in one after another when `list` changes. */
-export function useListMotion(ref: RefObject<HTMLElement | null>, list: string): void {
+/** Rows slide to their new place when the order of `games` changes, and come in one after another when `list` changes. */
+export function useListMotion(ref: RefObject<HTMLElement | null>, list: string, games: Game[]): void {
   const before = useRef<{ list: string; tops: Map<string, number> } | null>(null)
 
   useLayoutEffect(() => {
     // Nothing has a place while the page is hidden behind another one.
     if (!ref.current?.offsetParent) return
-    const rows = [...ref.current.querySelectorAll<HTMLElement>('[data-game-id]')]
-    const tops = new Map(rows.map((row) => [row.dataset.gameId ?? '', row.offsetTop]))
+    // Everything is measured before anything moves, because a look after a change makes the browser lay it all out again.
+    const rows = [...ref.current.querySelectorAll<HTMLElement>('[data-game-id]')].map((row) => {
+      const { top, bottom } = row.getBoundingClientRect()
+      return { row, id: row.dataset.gameId ?? '', top: row.offsetTop, onScreen: bottom > 0 && top < window.innerHeight }
+    })
     const old = before.current
-    before.current = { list, tops }
+    before.current = { list, tops: new Map(rows.map(({ id, top }) => [id, top])) }
     if (old === null) return
-    rows.forEach((row, index) => {
-      const top = old.list === list ? old.tops.get(row.dataset.gameId ?? '') : undefined
-      if (top === undefined) {
+    rows.forEach(({ row, id, top, onScreen }, index) => {
+      if (!onScreen) return
+      const oldTop = old.list === list ? old.tops.get(id) : undefined
+      if (oldTop === undefined) {
         play(row, [{ opacity: 0, transform: 'translateY(12px)' }, { opacity: 1, transform: 'none' }], 320, Math.min(index, MOST_STAGGERED) * 30)
-      } else if (top !== row.offsetTop) {
-        play(row, [{ transform: `translateY(${top - row.offsetTop}px)` }, { transform: 'none' }], 360)
+      } else if (oldTop !== top) {
+        play(row, [{ transform: `translateY(${oldTop - top}px)` }, { transform: 'none' }], 360)
       }
     })
-  })
+  }, [ref, list, games])
 }
 
 const scrollTimelines = CSS.supports('animation-timeline: scroll()')

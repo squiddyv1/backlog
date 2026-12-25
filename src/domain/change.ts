@@ -16,9 +16,12 @@ export interface Change {
 
 function changedItems<T extends { id: string }>(before: T[], after: T[]): ListChange<T> {
   if (before === after) return { put: [], removed: [] }
-  const old = new Map(before.map(item => [item.id, item]))
+  // Most changes add something at the end, so what comes before it needs no closer look.
+  let same = 0
+  while (same < before.length && before[same] === after[same]) same += 1
+  const old = new Map(before.slice(same).map(item => [item.id, item]))
   const put: T[] = []
-  for (const item of after) {
+  for (const item of after.slice(same)) {
     const known = old.get(item.id)
     old.delete(item.id)
     if (known !== item && (known === undefined || JSON.stringify(known) !== JSON.stringify(item))) put.push(item)

@@ -73,7 +73,7 @@ export function Games({ library, today, onOpenGame }: GamesProps) {
   // The open list first, then the rest, so other tabs and the activity page have art too.
   useListArt(useMemo(() => [...games, ...library.games], [games, library]))
   useLengths(tab === 'next' ? games : NO_GAMES)
-  useListMotion(gamesRef, tab)
+  useListMotion(gamesRef, tab, games)
   const counts: Record<Status, number> = { playing: 0, next: 0, beaten: 0, shelved: 0 }
   for (const game of library.games) {
     counts[game.status] += 1

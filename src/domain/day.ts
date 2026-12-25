@@ -8,6 +8,8 @@ export const MONTH_NAMES = [
 export const WEEKDAYS = WEEKDAY_NAMES.map(name => name.slice(0, 3))
 export const MONTHS = MONTH_NAMES.map(name => name.slice(0, 3))
 
+export const DAY_MS = 24 * 60 * 60 * 1000
+
 function pad(value: number, length: number): string {
   return String(value).padStart(length, '0')
 }
@@ -46,21 +48,13 @@ export function parseDay(text: string): Day | null {
 }
 
 export function addDays(day: Day, n: number): Day {
-  const year = yearOf(day)
-  const month = monthOf(day)
-  const date = Number(day.slice(8, 10))
-  const utc = new Date(0)
-  utc.setUTCFullYear(year, month - 1, date + n)
-  utc.setUTCHours(0, 0, 0, 0)
+  const utc = new Date(Date.parse(day) + n * DAY_MS)
   const text = `${pad(utc.getUTCFullYear(), 4)}-${pad(utc.getUTCMonth() + 1, 2)}-${pad(utc.getUTCDate(), 2)}`
   return text as Day
 }
 
 export function weekday(day: Day): number {
-  const utc = new Date(0)
-  utc.setUTCFullYear(yearOf(day), monthOf(day) - 1, Number(day.slice(8, 10)))
-  utc.setUTCHours(0, 0, 0, 0)
-  return utc.getUTCDay()
+  return new Date(day).getUTCDay()
 }
 
 export function formatDay(day: Day, today: Day): string {

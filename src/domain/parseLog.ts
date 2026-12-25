@@ -292,6 +292,17 @@ function normalize(text: string): string {
     .trim()
 }
 
+/** Games never change in place, so a title is worked out once and not on every key press. */
+const normalTitles = new WeakMap<Game, string>()
+
+function normalTitle(game: Game): string {
+  const known = normalTitles.get(game)
+  if (known !== undefined) return known
+  const title = normalize(game.title)
+  normalTitles.set(game, title)
+  return title
+}
+
 function matchRank(query: string, title: string): number | null {
   if (title === query) return 0
   if (title.startsWith(query)) return 1
@@ -314,7 +325,7 @@ export function matchGames(title: string, games: Game[]): Game[] {
   if (query === '') return []
   const ranked: { game: Game; rank: number; length: number; index: number }[] = []
   games.forEach((game, index) => {
-    const normalizedTitle = normalize(game.title)
+    const normalizedTitle = normalTitle(game)
     const rank = matchRank(query, normalizedTitle)
     if (rank !== null) ranked.push({ game, rank, length: normalizedTitle.length, index })
   })

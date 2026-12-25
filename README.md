@@ -133,6 +133,8 @@ For someone else, such as a brother or sister, [share the computer with them](ht
    [Service]
    WorkingDirectory=%h/backlog
    ExecStart=/usr/bin/node server/main.ts
+   # Making small pictures leaves less memory behind with this.
+   Environment=MALLOC_ARENA_MAX=2
    Restart=always
    UMask=0077
 

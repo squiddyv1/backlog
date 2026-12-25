@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { decode } from './domain/codec'
+import { decodeValue, isRecord } from './domain/codec'
 import { parseDay } from './domain/day'
 import type { Activity, FeedItem, Person, PlayedGame } from './domain/feed'
 import type { Library } from './domain/types'
@@ -23,10 +23,6 @@ type Load<T> =
 type Fetched<T> = { ok: true; data: T | null } | { ok: false }
 
 const REFRESH_MS = 30_000
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
 
 function isTimestamp(value: unknown): value is number {
   return typeof value === 'number' && Number.isFinite(value) && value >= 0
@@ -138,15 +134,7 @@ export function parsePersonResponse(value: unknown): PersonActivity | null {
   if (person === null) return null
   const items = readFeedItems(value.items)
   if (items === null) return null
-  if (!('library' in value)) return null
-  let text: string | undefined
-  try {
-    text = JSON.stringify(value.library)
-  } catch {
-    return null
-  }
-  if (typeof text !== 'string') return null
-  const library = decode(text)
+  const library = decodeValue(value.library)
   if (library === null) return null
   return { person, items, library }
 }

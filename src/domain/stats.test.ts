@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { toDay } from './day'
-import { lastPlayed, minutesByGame, reduce } from './library'
+import { reduce } from './library'
 import { sampleLibrary } from './sample'
 import { statsOf, totalMinutes } from './stats'
 
@@ -10,11 +10,10 @@ describe('stats', () => {
   it('agrees with counting each number on its own', () => {
     const library = sampleLibrary(today)
     const { byGame, byDay } = statsOf(library)
-    const minutes = minutesByGame(library)
-    const last = lastPlayed(library)
     for (const game of library.games) {
-      expect(byGame.get(game.id)?.minutes ?? 0).toBe(minutes.get(game.id))
-      expect(byGame.get(game.id)?.last).toBe(last.get(game.id))
+      const own = library.sessions.filter(session => session.gameId === game.id)
+      expect(byGame.get(game.id)?.minutes ?? 0).toBe(own.reduce((sum, session) => sum + session.minutes, 0))
+      expect(byGame.get(game.id)?.last).toBe(own.map(session => session.day).sort().at(-1))
     }
     expect([...byDay.values()].flat()).toHaveLength(library.sessions.length)
   })

@@ -1,4 +1,4 @@
-import { MONTHS, addDays, parseDay, weekday } from './day'
+import { DAY_MS, MONTHS, addDays, parseDay, weekday } from './day'
 import { statsOf } from './stats.ts'
 import type { Day, Game, GameId, Library, Session } from './types'
 
@@ -38,15 +38,8 @@ function pad(value: number, length: number): string {
   return String(value).padStart(length, '0')
 }
 
-function makeCell(day: Day, totals: Map<Day, number>, today: Day): Cell {
-  const minutes = totals.get(day) ?? 0
+function makeCell(day: Day, minutes: number, today: Day): Cell {
   return { day, minutes, level: levelOf(minutes), future: day > today }
-}
-
-function minutesByDay(library: Library): Map<Day, number> {
-  const totals = new Map<Day, number>()
-  for (const [day, sessions] of statsOf(library).byDay) totals.set(day, sessions.reduce((sum, session) => sum + session.minutes, 0))
-  return totals
 }
 
 function buildMonths(weeks: (Cell | null)[][]): { label: string; week: number }[] {
@@ -69,100 +62,64 @@ function buildMonths(weeks: (Cell | null)[][]): { label: string; week: number }[
 }
 
 export function activity(library: Library, range: Range, today: Day, gameId: GameId | null): Activity {
-  const totals = gameId === null ? minutesByDay(library) : statsOf(library).byGame.get(gameId)?.byDay ?? new Map<Day, number>()
+  const stats = statsOf(library)
+  const minutesOn = (day: Day): number => gameId === null
+    ? (stats.byDay.get(day) ?? []).reduce((sum, session) => sum + session.minutes, 0)
+    : stats.byGame.get(gameId)?.byDay.get(day) ?? 0
+
+  let start = addDays(today, -weekday(today) - 52 * 7)
+  let end = addDays(start, 53 * 7 - 1)
+  if (range.kind === 'year') {
+    const first = parseDay(`${pad(range.year, 4)}-01-01`)
+    const last = parseDay(`${pad(range.year, 4)}-12-31`)
+    if (!first || !last) return { weeks: [], months: [], totalMinutes: 0, daysPlayed: 0 }
+    start = first
+    end = last
+  }
 
   const weeks: (Cell | null)[][] = []
   let totalMinutes = 0
   let daysPlayed = 0
-
-  const include = (cell: Cell | null): void => {
-    if (cell === null) return
-    if (cell.minutes > 0) {
+  for (let weekStart = addDays(start, -weekday(start)); weekStart <= end; weekStart = addDays(weekStart, 7)) {
+    weeks.push([0, 1, 2, 3, 4, 5, 6].map(offset => {
+      const day = addDays(weekStart, offset)
+      if (day < start || day > end) return null
+      const cell = makeCell(day, minutesOn(day), today)
       totalMinutes += cell.minutes
-      daysPlayed += 1
-    }
-  }
-
-  if (range.kind === 'trailing') {
-    const start = addDays(today, -weekday(today) - 52 * 7)
-    for (let weekIndex = 0; weekIndex < 53; weekIndex += 1) {
-      const week: (Cell | null)[] = []
-      for (let offset = 0; offset < 7; offset += 1) {
-        const day = addDays(start, weekIndex * 7 + offset)
-        const cell = makeCell(day, totals, today)
-        include(cell)
-        week.push(cell)
-      }
-      weeks.push(week)
-    }
-  } else {
-    const yearText = pad(range.year, 4)
-    const first = parseDay(`${yearText}-01-01`)
-    const last = parseDay(`${yearText}-12-31`)
-    if (!first || !last) return { weeks: [], months: [], totalMinutes: 0, daysPlayed: 0 }
-    const start = addDays(first, -weekday(first))
-    const endWeekStart = addDays(last, -weekday(last))
-    let weekStart = start
-    while (weekStart <= endWeekStart) {
-      const week: (Cell | null)[] = []
-      for (let offset = 0; offset < 7; offset += 1) {
-        const day = addDays(weekStart, offset)
-        if (day < first || day > last) {
-          week.push(null)
-        } else {
-          const cell = makeCell(day, totals, today)
-          include(cell)
-          week.push(cell)
-        }
-      }
-      weeks.push(week)
-      weekStart = addDays(weekStart, 7)
-    }
+      if (cell.minutes > 0) daysPlayed += 1
+      return cell
+    }))
   }
 
   return { weeks, months: buildMonths(weeks), totalMinutes, daysPlayed }
 }
 
 export function streaks(library: Library, today: Day): { current: number; longest: number } {
-  const played = new Set<Day>()
-  for (const session of library.sessions) {
-    if (session.minutes > 0 && session.day <= today) played.add(session.day)
-  }
-  const days = [...played].sort()
+  const days = [...statsOf(library).byDay.keys()].filter(day => day <= today).map(day => Date.parse(day)).sort((a, b) => a - b)
   let longest = 0
   let run = 0
-  let previous: Day | null = null
+  let previous = NaN
   for (const day of days) {
-    if (previous !== null && addDays(previous, 1) === day) run += 1
-    else run = 1
-    if (run > longest) longest = run
+    run = day - previous === DAY_MS ? run + 1 : 1
+    longest = Math.max(longest, run)
     previous = day
   }
-
-  let current = 0
-  let cursor: Day | null = null
-  if (played.has(today)) cursor = today
-  else if (played.has(addDays(today, -1))) cursor = addDays(today, -1)
-  while (cursor !== null && played.has(cursor)) {
-    current += 1
-    cursor = addDays(cursor, -1)
-  }
-  return { current, longest }
+  // The last run still counts when nothing is logged yet today.
+  return { current: Date.parse(today) - previous <= DAY_MS ? run : 0, longest }
 }
 
 /** `totals` holds the minutes of each day, as in `statsOf`. */
 export function recentDays(totals: Map<Day, number>, today: Day, count: number): Cell[] {
   const cells: Cell[] = []
   for (let offset = count - 1; offset >= 0; offset -= 1) {
-    cells.push(makeCell(addDays(today, -offset), totals, today))
+    const day = addDays(today, -offset)
+    cells.push(makeCell(day, totals.get(day) ?? 0, today))
   }
   return cells
 }
 
 export function yearsPlayed(library: Library, today: Day): number[] {
-  const years = new Set<number>()
-  for (const session of library.sessions) years.add(Number(session.day.slice(0, 4)))
-  years.add(Number(today.slice(0, 4)))
+  const years = new Set([today, ...statsOf(library).byDay.keys()].map(day => Number(day.slice(0, 4))))
   return [...years].sort((a, b) => b - a)
 }
 

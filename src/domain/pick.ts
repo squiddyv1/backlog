@@ -1,4 +1,4 @@
-import { MONTH_NAMES } from './day'
+import { DAY_MS, MONTH_NAMES } from './day'
 import type { Game, GameId } from './types'
 
 export type Wish = 'any' | 'evening' | 'weekend' | 'long' | 'waiting'
@@ -14,7 +14,6 @@ export const WISHES: { wish: Wish; label: string }[] = [
 const EVENING_MINUTES = 5 * 60
 const WEEKEND_MINUTES = 15 * 60
 const LONG_MINUTES = 30 * 60
-const DAY_MS = 24 * 60 * 60 * 1000
 const MOST_WEIGHT = 12
 
 export function candidates(games: Game[], wish: Wish): Game[] {

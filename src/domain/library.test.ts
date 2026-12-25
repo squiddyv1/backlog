@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { decode, encode } from './codec'
 import { parseDay } from './day'
-import { combine, emptyLibrary, lastPlayed, minutesByGame, rebase, recentlyPlayed, reduce, revert, shelf, takeOff } from './library'
+import { combine, emptyLibrary, rebase, recentlyPlayed, reduce, revert, shelf, takeOff } from './library'
+import { statsOf } from './stats'
 import type { Day, Game, GameId, Library, Session, SessionId, Timer } from './types'
 
 function day(text: string): Day {
@@ -506,17 +507,6 @@ describe('library summaries', () => {
     timer: null,
   }
 
-  it('sums minutes and finds last played days', () => {
-    const minutes = minutesByGame(library)
-    expect(minutes.get(gid('g1'))).toBe(75)
-    expect(minutes.get(gid('g2'))).toBe(75)
-    expect(minutes.get(gid('g3'))).toBe(0)
-    const last = lastPlayed(library)
-    expect(last.get(gid('g1'))).toBe(day('2026-12-22'))
-    expect(last.get(gid('g2'))).toBe(day('2026-12-21'))
-    expect(last.has(gid('g3'))).toBe(false)
-  })
-
   it('sorts shelves by status rules', () => {
     expect(shelf(library, 'playing').map(game => game.id)).toEqual(['g1', 'g2', 'g4', 'g3'])
     expect(shelf(library, 'next').map(game => game.id)).toEqual(['g5'])
@@ -761,7 +751,7 @@ describe('combine', () => {
   it('keeps a game both have as one, with the time of both', () => {
     const both = combine(computer, phone)
     expect(both.games.map(game => [game.title, game.progress])).toEqual([['Hades', 40], ['Tunic', 0]])
-    expect(minutesByGame(both)).toEqual(new Map([['h', 90], ['t', 15]]))
+    expect([...statsOf(both).byGame].map(([id, stats]) => [id, stats.minutes])).toEqual([['h', 90], ['t', 15]])
   })
 
   it('changes nothing when the same library is added again', () => {

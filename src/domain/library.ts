@@ -1,3 +1,4 @@
+import { statsOf } from './stats'
 import { elapsedMinutes, isForgotten, sessionOf } from './timer'
 import type { Action, Day, Game, GameId, Length, Library, Session, SessionId, Status, Target } from './types'
 
@@ -156,11 +157,12 @@ export function reduce(library: Library, action: Action, now: number, newId: () 
 
 /** Takes time off the last day a game was played, newest session first. It never reaches into an earlier day. */
 export function takeOff(library: Library, id: GameId, minutes: number): { sessions: Session[]; day: Day; taken: number } | null {
-  const day = lastPlayed(library).get(id)
-  if (day === undefined) return null
+  const stats = statsOf(library).byGame.get(id)
+  if (stats === undefined) return null
+  const day = stats.last
   let left = minutes
   const kept = new Map<SessionId, number>()
-  const newestFirst = library.sessions.filter(item => item.gameId === id && item.day === day).sort((a, b) => b.loggedAt - a.loggedAt)
+  const newestFirst = stats.sessions.filter(item => item.day === day).sort((a, b) => b.loggedAt - a.loggedAt)
   for (const session of newestFirst) {
     const taken = Math.min(left, session.minutes)
     kept.set(session.id, session.minutes - taken)
@@ -235,45 +237,16 @@ export function combine(mine: Library, other: Library): Library {
   return { version: 1, games, sessions: [...mine.sessions, ...added], timer: mine.timer }
 }
 
-export function minutesByGame(library: Library): Map<GameId, number> {
-  const result = new Map<GameId, number>()
-  for (const game of library.games) result.set(game.id, 0)
-  for (const session of library.sessions) {
-    const current = result.get(session.gameId)
-    if (current === undefined) continue
-    result.set(session.gameId, current + session.minutes)
-  }
-  return result
-}
-
-export function lastPlayed(library: Library): Map<GameId, Day> {
-  const result = new Map<GameId, Day>()
-  const known = new Set(library.games.map(game => game.id))
-  for (const session of library.sessions) {
-    if (!known.has(session.gameId)) continue
-    const current = result.get(session.gameId)
-    if (current === undefined || session.day > current) result.set(session.gameId, session.day)
-  }
-  return result
-}
-
+/** The open list of the main page. Games being played go by the last day they were played, the rest by when they were added. */
 export function shelf(library: Library, status: Status): Game[] {
-  const games = library.games.filter(game => game.status === status)
-  if (status === 'playing') {
-    const last = lastPlayed(library)
-    return [...games].sort((a, b) => {
-      const dayA = last.get(a.id)
-      const dayB = last.get(b.id)
-      if (dayA !== undefined && dayB !== undefined) {
-        if (dayA === dayB) return 0
-        return dayA < dayB ? 1 : -1
-      }
-      if (dayA !== undefined) return -1
-      if (dayB !== undefined) return 1
-      return b.addedAt - a.addedAt
-    })
-  }
-  return [...games].sort((a, b) => b.addedAt - a.addedAt)
+  const { byGame } = statsOf(library)
+  const last = (game: Game) => (status === 'playing' ? byGame.get(game.id)?.last ?? '' : '')
+  return library.games.filter(game => game.status === status).sort((a, b) => {
+    const dayA = last(a)
+    const dayB = last(b)
+    if (dayA !== dayB) return dayA < dayB ? 1 : -1
+    return dayA === '' ? b.addedAt - a.addedAt : 0
+  })
 }
 
 /** Every game, the one played last first. Sessions on one day go by when they were logged. Unplayed games come last, newest first. */

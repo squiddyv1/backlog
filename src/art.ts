@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { recentlyPlayed } from './domain/library'
 import type { Art, Game, Library } from './domain/types'
 import { dispatch } from './store'
@@ -101,7 +101,7 @@ const HOME_TRIES = 5
 /** The picture for the main page: the game played last, or the next one back that has one. */
 export function useHomeArt(library: Library, visible: boolean): Art {
   const [missing, setMissing] = useState<ReadonlySet<string>>(new Set())
-  const games = recentlyPlayed(library).filter((game) => game.art.kind !== 'none')
+  const games = useMemo(() => recentlyPlayed(library).filter((game) => game.art.kind !== 'none'), [library])
   const candidate = games.slice(0, HOME_TRIES).find((game) => !missing.has(game.title)) ?? null
   const status = useArt(visible ? candidate : null)
   const title = candidate?.title
