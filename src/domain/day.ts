@@ -10,7 +10,7 @@ export const MONTHS = MONTH_NAMES.map(name => name.slice(0, 3))
 
 export const DAY_MS = 24 * 60 * 60 * 1000
 
-function pad(value: number, length: number): string {
+export function pad(value: number, length: number): string {
   return String(value).padStart(length, '0')
 }
 

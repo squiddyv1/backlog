@@ -1,6 +1,8 @@
 import { addDays, toDay } from './day.ts'
+import { recentlyPlayed } from './library.ts'
 import { isStorePicture } from './pictures.ts'
-import type { Day, Game, Library, Session } from './types.ts'
+import { statsOf, totalMinutes } from './stats.ts'
+import type { Day, Game, GameId, Library } from './types.ts'
 
 export interface PlayedGame {
   title: string
@@ -37,106 +39,58 @@ function playedGame(game: Game, minutes: number): PlayedGame {
   return { title: game.title, minutes, art: artOf(game) }
 }
 
-function inWindow(day: Day, today: Day): boolean {
-  const from = addDays(today, -(WINDOW_DAYS - 1))
-  return day >= from && day <= today
-}
-
 export function itemDay(item: FeedItem): Day {
   return item.kind === 'played' ? item.day : toDay(new Date(item.at))
 }
 
-function playedItems(personId: string, library: Library, today: Day, gameById: Map<string, Game>): FeedItem[] {
-  const days = new Map<Day, { at: number; byGame: Map<string, number> }>()
-  for (const session of library.sessions) {
-    if (!gameById.has(session.gameId)) continue
-    if (!inWindow(session.day, today)) continue
-    let entry = days.get(session.day)
-    if (entry === undefined) {
-      entry = { at: session.loggedAt, byGame: new Map() }
-      days.set(session.day, entry)
-    } else if (session.loggedAt > entry.at) {
-      entry.at = session.loggedAt
-    }
-    entry.byGame.set(session.gameId, (entry.byGame.get(session.gameId) ?? 0) + session.minutes)
-  }
+type IsRecent = (day: Day) => boolean
+
+function playedItems(personId: string, library: Library, isRecent: IsRecent): FeedItem[] {
+  const gameById = new Map(library.games.map(game => [game.id, game]))
   const items: FeedItem[] = []
-  for (const [day, entry] of days) {
-    const games: PlayedGame[] = []
-    for (const [gameId, minutes] of entry.byGame) {
-      const game = gameById.get(gameId)
-      if (game !== undefined) games.push(playedGame(game, minutes))
-    }
-    games.sort((a, b) => b.minutes - a.minutes || a.title.localeCompare(b.title))
-    if (games.length > 0) items.push({ kind: 'played', personId, day, at: entry.at, games })
+  for (const [day, all] of statsOf(library).byDay) {
+    if (!isRecent(day)) continue
+    const sessions = all.filter(session => gameById.has(session.gameId))
+    if (sessions.length === 0) continue
+    const minutes = new Map<GameId, number>()
+    for (const session of sessions) minutes.set(session.gameId, (minutes.get(session.gameId) ?? 0) + session.minutes)
+    const games = library.games
+      .filter(game => minutes.has(game.id))
+      .map(game => playedGame(game, minutes.get(game.id) ?? 0))
+      .sort((a, b) => b.minutes - a.minutes || a.title.localeCompare(b.title))
+    items.push({ kind: 'played', personId, day, at: Math.max(...sessions.map(session => session.loggedAt)), games })
   }
   return items
 }
 
-function beatenItems(personId: string, library: Library, today: Day, gameById: Map<string, Game>): FeedItem[] {
-  const totals = new Map<string, number>()
-  for (const session of library.sessions) {
-    if (!gameById.has(session.gameId)) continue
-    totals.set(session.gameId, (totals.get(session.gameId) ?? 0) + session.minutes)
-  }
-  const items: FeedItem[] = []
-  for (const game of library.games) {
-    if (game.beatenAt === null) continue
-    if (!inWindow(toDay(new Date(game.beatenAt)), today)) continue
-    items.push({
-      kind: 'beaten',
-      personId,
-      at: game.beatenAt,
-      game: playedGame(game, (totals.get(game.id) ?? 0) + game.playedBefore),
-    })
-  }
-  return items
+function beatenItems(personId: string, library: Library, isRecent: IsRecent): FeedItem[] {
+  const { byGame } = statsOf(library)
+  return library.games.flatMap(game => game.beatenAt === null || !isRecent(toDay(new Date(game.beatenAt)))
+    ? []
+    : { kind: 'beaten' as const, personId, at: game.beatenAt, game: playedGame(game, totalMinutes(game, byGame.get(game.id))) })
 }
 
-function addedItems(personId: string, library: Library, today: Day, gameById: Map<string, Game>): FeedItem[] {
-  const playedDays = new Map<string, Set<Day>>()
-  for (const session of library.sessions) {
-    if (!gameById.has(session.gameId)) continue
-    let days = playedDays.get(session.gameId)
-    if (days === undefined) {
-      days = new Set()
-      playedDays.set(session.gameId, days)
-    }
-    days.add(session.day)
-  }
-  const eligible = library.games
-    .filter((game) => {
-      const addedDay = toDay(new Date(game.addedAt))
-      if (!inWindow(addedDay, today)) return false
-      return !playedDays.get(game.id)?.has(addedDay)
+function addedItems(personId: string, library: Library, isRecent: IsRecent): FeedItem[] {
+  const { byGame } = statsOf(library)
+  const added = library.games
+    .filter(game => {
+      const day = toDay(new Date(game.addedAt))
+      return isRecent(day) && !byGame.get(game.id)?.byDay.has(day)
     })
     .sort((a, b) => a.addedAt - b.addedAt || a.title.localeCompare(b.title))
 
-  const groups: Game[][] = []
-  let start = 0
-  while (start < eligible.length) {
-    const first = eligible[start]
-    if (first === undefined) break
-    const group: Game[] = [first]
-    let next = start + 1
-    while (next < eligible.length) {
-      const candidate = eligible[next]
-      if (candidate === undefined || candidate.addedAt - first.addedAt >= HOUR_MS) break
-      group.push(candidate)
-      next += 1
-    }
-    groups.push(group)
-    start = next
+  const groups: { from: number; games: Game[] }[] = []
+  for (const game of added) {
+    const group = groups.at(-1)
+    if (group !== undefined && game.addedAt - group.from < HOUR_MS) group.games.push(game)
+    else groups.push({ from: game.addedAt, games: [game] })
   }
-
-  const items: FeedItem[] = []
-  for (const group of groups) {
-    const newest = group[group.length - 1]
-    if (newest === undefined) continue
-    const games = [...group].reverse().map(game => playedGame(game, 0))
-    items.push({ kind: 'added', personId, at: newest.addedAt, games })
-  }
-  return items
+  return groups.map(({ from, games }) => ({
+    kind: 'added',
+    personId,
+    at: games.at(-1)?.addedAt ?? from,
+    games: games.reverse().map(game => playedGame(game, 0)),
+  }))
 }
 
 export function newestFirst(a: FeedItem, b: FeedItem): number {
@@ -144,45 +98,22 @@ export function newestFirst(a: FeedItem, b: FeedItem): number {
 }
 
 export function feedOf(personId: string, library: Library, today: Day): FeedItem[] {
-  const gameById = new Map(library.games.map(game => [game.id, game]))
-  const items = [
-    ...playedItems(personId, library, today, gameById),
-    ...beatenItems(personId, library, today, gameById),
-    ...addedItems(personId, library, today, gameById),
-  ]
-  return items.sort(newestFirst)
+  const from = addDays(today, -(WINDOW_DAYS - 1))
+  const isRecent = (day: Day) => day >= from && day <= today
+  return [
+    ...playedItems(personId, library, isRecent),
+    ...beatenItems(personId, library, isRecent),
+    ...addedItems(personId, library, isRecent),
+  ].sort(newestFirst)
 }
 
 export function personOf(id: string, name: string, library: Library, today: Day): Person {
-  const gameById = new Map(library.games.map(game => [game.id, game]))
-  const weekStart = addDays(today, -6)
-  let weekMinutes = 0
-  let latestSession: Session | null = null
-  for (const session of library.sessions) {
-    if (!gameById.has(session.gameId)) continue
-    if (session.day >= weekStart && session.day <= today) weekMinutes += session.minutes
-    if (
-      latestSession === null ||
-      session.day > latestSession.day ||
-      (session.day === latestSession.day && session.loggedAt > latestSession.loggedAt)
-    ) {
-      latestSession = session
-    }
-  }
-
-  let latest: PlayedGame | null = null
-  if (latestSession !== null) {
-    const game = gameById.get(latestSession.gameId)
-    if (game !== undefined) {
-      let minutes = 0
-      for (const session of library.sessions) {
-        if (session.gameId === game.id && session.day === latestSession.day) minutes += session.minutes
-      }
-      latest = playedGame(game, minutes)
-    }
-  }
-
-  return { id, name, weekMinutes, latest }
+  const { byGame, byDay } = statsOf(library)
+  const week = [0, 1, 2, 3, 4, 5, 6].flatMap(ago => byDay.get(addDays(today, -ago)) ?? [])
+  const weekMinutes = week.reduce((sum, session) => sum + session.minutes, 0)
+  const [game] = recentlyPlayed(library)
+  const stats = game && byGame.get(game.id)
+  return { id, name, weekMinutes, latest: stats ? playedGame(game, stats.byDay.get(stats.last) ?? 0) : null }
 }
 
 export function publicLibrary(library: Library): Library {

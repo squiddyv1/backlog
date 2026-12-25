@@ -1,5 +1,5 @@
-import { statsOf } from './stats'
-import { elapsedMinutes, isForgotten, sessionOf } from './timer'
+import { statsOf } from './stats.ts'
+import { elapsedMinutes, isForgotten, sessionOf } from './timer.ts'
 import type { Action, Day, Game, GameId, Length, Library, Session, SessionId, Status, Target } from './types'
 
 export const emptyLibrary: Library = { version: 1, games: [], sessions: [], timer: null }
@@ -47,6 +47,8 @@ function findOrMake(library: Library, target: Target, now: number, newId: () => 
   return { game, games: [...library.games, game] }
 }
 
+const withGame = (games: Game[], updated: Game): Game[] => games.map(item => (item.id === updated.id ? updated : item))
+
 /** Playing a game takes it off the shelf. A beaten one stays beaten. */
 function nowPlayed(game: Game): Game {
   return game.status === 'beaten' ? game : { ...game, status: 'playing', beatenAt: null }
@@ -57,8 +59,7 @@ export function reduce(library: Library, action: Action, now: number, newId: () 
     case 'add': {
       const title = action.title.trim()
       if (title === '') return library
-      const key = title.toLowerCase()
-      if (library.games.some(game => titleKey(game.title) === key)) return library
+      if (library.games.some(game => titleKey(game.title) === titleKey(title))) return library
       const game = makeGame(title, action.status ?? 'next', now, newId)
       return { ...library, games: [...library.games, game] }
     }
@@ -68,20 +69,10 @@ export function reduce(library: Library, action: Action, now: number, newId: () 
       if (found === null) return library
       const progress = action.progress !== null ? clampProgress(action.progress) : found.game.progress
       const updated: Game = { ...nowPlayed(found.game), progress }
-      const games = found.games.map(item => (item.id === updated.id ? updated : item))
-
-      let sessions = library.sessions
-      if (action.minutes !== null) {
-        const session: Session = {
-          id: newId() as SessionId,
-          gameId: updated.id,
-          day: action.day,
-          minutes: action.minutes,
-          loggedAt: now,
-        }
-        sessions = [...library.sessions, session]
-      }
-      return { ...library, games, sessions }
+      const games = withGame(found.games, updated)
+      if (action.minutes === null) return { ...library, games }
+      const session: Session = { id: newId() as SessionId, gameId: updated.id, day: action.day, minutes: action.minutes, loggedAt: now }
+      return { ...library, games, sessions: [...library.sessions, session] }
     }
 
     case 'takeOff': {
@@ -92,21 +83,17 @@ export function reduce(library: Library, action: Action, now: number, newId: () 
     case 'edit': {
       const game = library.games.find(item => item.id === action.id)
       if (!game) return library
-      const patch = action.patch
-      const trimmedTitle = patch.title !== undefined ? patch.title.trim() : game.title
-      const title = trimmedTitle === '' ? game.title : trimmedTitle
-      const status = patch.status !== undefined ? patch.status : game.status
-      let progress = patch.progress !== undefined ? clampProgress(patch.progress) : game.progress
-      if (patch.status === 'beaten' && patch.progress === undefined) progress = 100
-      const platform = patch.platform !== undefined ? patch.platform : game.platform
-      const note = patch.note !== undefined ? patch.note : game.note
-      const art = patch.art !== undefined ? patch.art : game.art
-      let beatenAt = game.beatenAt
-      if (status !== game.status) beatenAt = status === 'beaten' ? now : null
-      const playedBefore = patch.playedBefore !== undefined ? Math.max(0, Math.round(patch.playedBefore)) : game.playedBefore
-      const length = patch.length !== undefined ? cleanLength(patch.length) : game.length
-      const updated: Game = { ...game, title, platform, status, progress, note, art, beatenAt, playedBefore, length }
-      return { ...library, games: library.games.map(item => (item.id === updated.id ? updated : item)) }
+      const { patch } = action
+      const updated: Game = {
+        ...game,
+        ...patch,
+        title: patch.title?.trim() || game.title,
+        progress: clampProgress(patch.progress ?? (patch.status === 'beaten' ? 100 : game.progress)),
+        beatenAt: (patch.status ?? game.status) === game.status ? game.beatenAt : patch.status === 'beaten' ? now : null,
+        playedBefore: Math.max(0, Math.round(patch.playedBefore ?? game.playedBefore)),
+        length: cleanLength(patch.length ?? game.length),
+      }
+      return { ...library, games: withGame(library.games, updated) }
     }
 
     case 'removeGame': {
@@ -132,7 +119,7 @@ export function reduce(library: Library, action: Action, now: number, newId: () 
       const updated = nowPlayed(found.game)
       return {
         ...library,
-        games: found.games.map(item => (item.id === updated.id ? updated : item)),
+        games: withGame(found.games, updated),
         sessions: played === null ? library.sessions : [...library.sessions, played],
         timer: { id: newId() as SessionId, gameId: updated.id, startedAt: now },
       }
@@ -254,17 +241,18 @@ export function recentlyPlayed(library: Library): Game[] {
   const latest = new Map<GameId, Session>()
   for (const session of library.sessions) {
     const known = latest.get(session.gameId)
-    if (known === undefined || isLater(session, known)) latest.set(session.gameId, session)
+    if (known === undefined || latestFirst(session, known) < 0) latest.set(session.gameId, session)
   }
   return [...library.games].sort((a, b) => {
     const playedA = latest.get(a.id)
     const playedB = latest.get(b.id)
-    if (playedA && playedB) return isLater(playedA, playedB) ? -1 : 1
+    if (playedA && playedB) return latestFirst(playedA, playedB)
     if (playedA || playedB) return playedA ? -1 : 1
     return b.addedAt - a.addedAt
   })
 }
 
-function isLater(a: Session, b: Session): boolean {
-  return a.day === b.day ? a.loggedAt > b.loggedAt : a.day > b.day
+function latestFirst(a: Session, b: Session): number {
+  if (a.day !== b.day) return a.day < b.day ? 1 : -1
+  return b.loggedAt - a.loggedAt
 }

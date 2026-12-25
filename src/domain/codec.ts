@@ -10,7 +10,6 @@ function isNonEmptyString(value: unknown): value is string {
 }
 
 function isStatusValue(value: unknown): value is Status {
-  if (typeof value !== 'string') return false
   return STATUSES.some(status => status === value)
 }
 
@@ -78,87 +77,37 @@ export function decode(text: string): Library | null {
 
 /** `decode` for something that is parsed already. */
 export function decodeValue(data: unknown): Library | null {
-  if (!isRecord(data)) return null
-  if (data.version !== 1) return null
-  const gamesField = data.games
-  const sessionsField = data.sessions
-  if (!Array.isArray(gamesField) || !Array.isArray(sessionsField)) return null
-  const rawGames: unknown[] = gamesField
-  const rawSessions: unknown[] = sessionsField
+  if (!isRecord(data) || data.version !== 1 || !Array.isArray(data.games) || !Array.isArray(data.sessions)) return null
+  const rawGames: unknown[] = data.games
+  const rawSessions: unknown[] = data.sessions
 
   const games: Game[] = []
   const gameIds = new Set<string>()
   for (const raw of rawGames) {
     if (!isRecord(raw)) return null
-    const rawId = raw.id
-    if (!isNonEmptyString(rawId)) return null
-    if (gameIds.has(rawId)) return null
-    const rawTitle = raw.title
-    if (!isNonEmptyString(rawTitle)) return null
-    const rawPlatform = raw.platform
-    if (typeof rawPlatform !== 'string') return null
-    const rawStatus = raw.status
-    if (!isStatusValue(rawStatus)) return null
-    const rawProgress = raw.progress
-    if (!isProgress(rawProgress)) return null
-    const rawNote = raw.note
-    if (typeof rawNote !== 'string') return null
+    const { id, title, platform, status, progress, note, addedAt } = raw
     const art = decodeArt(raw.art)
-    if (art === null) return null
-    const rawAddedAt = raw.addedAt
-    if (!isTimestamp(rawAddedAt)) return null
-    const rawBeatenAt = raw.beatenAt
-    let beatenAt: number | null
-    if (rawBeatenAt === undefined || rawBeatenAt === null) beatenAt = null
-    else if (isTimestamp(rawBeatenAt) && Number.isInteger(rawBeatenAt)) beatenAt = rawBeatenAt
-    else return null
-    const playedBefore = raw.playedBefore ?? 0
-    if (!isAmount(playedBefore)) return null
     const length = decodeLength(raw.length)
-    if (length === null) return null
-    const game: Game = {
-      id: rawId as GameId,
-      title: rawTitle,
-      platform: rawPlatform,
-      status: rawStatus,
-      progress: rawProgress,
-      note: rawNote,
-      art,
-      addedAt: rawAddedAt,
-      beatenAt,
-      playedBefore,
-      length,
-    }
-    gameIds.add(rawId)
-    games.push(game)
+    const beatenAt = raw.beatenAt ?? null
+    const playedBefore = raw.playedBefore ?? 0
+    if (!isNonEmptyString(id) || gameIds.has(id)) return null
+    if (!isNonEmptyString(title) || typeof platform !== 'string' || typeof note !== 'string') return null
+    if (!isStatusValue(status) || !isProgress(progress) || art === null || length === null || !isAmount(playedBefore)) return null
+    if (!isTimestamp(addedAt) || (beatenAt !== null && !(isTimestamp(beatenAt) && Number.isInteger(beatenAt)))) return null
+    gameIds.add(id)
+    games.push({ id: id as GameId, title, platform, status, progress, note, art, addedAt, beatenAt, playedBefore, length })
   }
 
   const sessions: Session[] = []
   const sessionIds = new Set<string>()
   for (const raw of rawSessions) {
     if (!isRecord(raw)) return null
-    const rawId = raw.id
-    if (!isNonEmptyString(rawId)) return null
-    if (sessionIds.has(rawId)) return null
-    const rawGameId = raw.gameId
-    if (typeof rawGameId !== 'string' || !gameIds.has(rawGameId)) return null
-    const rawDay = raw.day
-    if (typeof rawDay !== 'string') return null
-    const day = parseDay(rawDay)
-    if (day === null) return null
-    const rawMinutes = raw.minutes
-    if (!isMinutes(rawMinutes)) return null
-    const rawLoggedAt = raw.loggedAt
-    if (!isTimestamp(rawLoggedAt)) return null
-    const session: Session = {
-      id: rawId as SessionId,
-      gameId: rawGameId as GameId,
-      day,
-      minutes: rawMinutes,
-      loggedAt: rawLoggedAt,
-    }
-    sessionIds.add(rawId)
-    sessions.push(session)
+    const { id, gameId, minutes, loggedAt } = raw
+    const day = typeof raw.day === 'string' ? parseDay(raw.day) : null
+    if (!isNonEmptyString(id) || sessionIds.has(id) || typeof gameId !== 'string' || !gameIds.has(gameId)) return null
+    if (day === null || !isMinutes(minutes) || !isTimestamp(loggedAt)) return null
+    sessionIds.add(id)
+    sessions.push({ id: id as SessionId, gameId: gameId as GameId, day, minutes, loggedAt })
   }
 
   const timer = decodeTimer(data.timer, gameIds)

@@ -10,17 +10,8 @@ export interface PersonActivity {
   library: Library
 }
 
-export type Loaded<T> =
-  | { kind: 'loading'; retry: () => void }
-  | { kind: 'failed'; retry: () => void }
-  | { kind: 'ready'; data: T; retry: () => void }
-
-type Load<T> =
-  | { kind: 'loading' }
-  | { kind: 'failed' }
-  | { kind: 'ready'; data: T }
-
-type Fetched<T> = { ok: true; data: T | null } | { ok: false }
+type State<T> = { kind: 'loading' } | { kind: 'failed' } | { kind: 'ready'; data: T }
+type Loaded<T> = State<T> & { retry: () => void }
 
 const REFRESH_MS = 30_000
 
@@ -50,15 +41,16 @@ function readPlayedGame(value: unknown): PlayedGame | null {
   return { title, minutes, art }
 }
 
+/** Null when any of them can't be read. */
+function readList<T>(value: unknown, read: (item: unknown) => T | null): T[] | null {
+  if (!Array.isArray(value)) return null
+  const items = value.map(read)
+  return items.every((item) => item !== null) ? items : null
+}
+
 function readPlayedGames(value: unknown): PlayedGame[] | null {
-  if (!Array.isArray(value) || value.length === 0) return null
-  const games: PlayedGame[] = []
-  for (const raw of value) {
-    const game = readPlayedGame(raw)
-    if (game === null) return null
-    games.push(game)
-  }
-  return games
+  const games = readList(value, readPlayedGame)
+  return games === null || games.length === 0 ? null : games
 }
 
 function readPerson(value: unknown): Person | null {
@@ -67,14 +59,8 @@ function readPerson(value: unknown): Person | null {
   if (typeof id !== 'string' || id === '') return null
   if (typeof name !== 'string' || name.trim() === '') return null
   if (!isWholeNonNegative(weekMinutes)) return null
-  let latest: PlayedGame | null
-  if (value.latest === null) {
-    latest = null
-  } else {
-    const game = readPlayedGame(value.latest)
-    if (game === null) return null
-    latest = game
-  }
+  const latest = value.latest === null ? null : readPlayedGame(value.latest)
+  if (latest === null && value.latest !== null) return null
   return { id, name, weekMinutes, latest }
 }
 
@@ -103,125 +89,63 @@ function readFeedItem(value: unknown): FeedItem | null {
   return null
 }
 
-function readFeedItems(value: unknown): FeedItem[] | null {
-  if (!Array.isArray(value)) return null
-  const items: FeedItem[] = []
-  for (const raw of value) {
-    const item = readFeedItem(raw)
-    if (item === null) return null
-    items.push(item)
-  }
-  return items
-}
-
-export function parseActivityResponse(value: unknown): Activity | null {
-  if (!isRecord(value)) return null
-  if (!Array.isArray(value.people) || !Array.isArray(value.items)) return null
-  const people: Person[] = []
-  for (const raw of value.people) {
-    const person = readPerson(raw)
-    if (person === null) return null
-    people.push(person)
-  }
-  const items = readFeedItems(value.items)
-  if (items === null) return null
+async function readActivity(response: Response): Promise<Activity> {
+  const body: unknown = response.ok ? await response.json() : null
+  const people = isRecord(body) ? readList(body.people, readPerson) : null
+  const items = isRecord(body) ? readList(body.items, readFeedItem) : null
+  if (people === null || items === null) throw new Error('The activity can\'t be read')
   return { people, items }
 }
 
-export function parsePersonResponse(value: unknown): PersonActivity | null {
-  if (!isRecord(value)) return null
-  const person = readPerson(value.person)
-  if (person === null) return null
-  const items = readFeedItems(value.items)
-  if (items === null) return null
-  const library = decodeValue(value.library)
-  if (library === null) return null
+/** Null for someone who isn't there, or doesn't share. */
+async function readPersonActivity(response: Response): Promise<PersonActivity | null> {
+  if (response.status === 404) return null
+  const body: unknown = response.ok ? await response.json() : null
+  const person = isRecord(body) ? readPerson(body.person) : null
+  const items = isRecord(body) ? readList(body.items, readFeedItem) : null
+  const library = isRecord(body) ? decodeValue(body.library) : null
+  if (person === null || items === null || library === null) throw new Error('The person can\'t be read')
   return { person, items, library }
 }
 
-async function fetchChecked<T>(
-  path: string,
-  parse: (value: unknown) => T | null,
-  allowMissing: boolean,
-  signal: AbortSignal,
-): Promise<Fetched<T>> {
-  try {
-    const response = await fetch(path, { signal })
-    if (allowMissing && response.status === 404) return { ok: true, data: null }
-    if (!response.ok) return { ok: false }
-    let value: unknown
-    try {
-      value = await response.json()
-    } catch {
-      return { ok: false }
-    }
-    const data = parse(value)
-    return data === null ? { ok: false } : { ok: true, data }
-  } catch {
-    return { ok: false }
-  }
-}
-
-function useLoaded<T>(
-  path: string,
-  parse: (value: unknown) => T | null,
-  allowMissing: boolean,
-): Loaded<T | null> {
-  const [state, setState] = useState<Load<T | null>>({ kind: 'loading' })
+/** `read` throws when an answer is no good. Looks again every half minute and when the page comes back in view. */
+function useLoaded<T>(path: string, read: (response: Response) => Promise<T>): Loaded<T> {
+  const [state, setState] = useState<State<T>>({ kind: 'loading' })
   const [attempt, setAttempt] = useState(0)
   const retry = useCallback(() => setAttempt((value) => value + 1), [])
 
   useEffect(() => {
-    let cancelled = false
-    let controller: AbortController | null = null
-    let timer: number | undefined
+    let abort = new AbortController()
     setState({ kind: 'loading' })
 
-    async function refresh(initial: boolean) {
-      controller?.abort()
-      const current = new AbortController()
-      controller = current
-      const result = await fetchChecked(path, parse, allowMissing, current.signal)
-      if (cancelled || current.signal.aborted) return
-      if (result.ok) {
-        setState({ kind: 'ready', data: result.data })
-      } else {
-        setState((previous) => (initial || previous.kind !== 'ready' ? { kind: 'failed' } : previous))
+    async function refresh() {
+      abort.abort()
+      abort = new AbortController()
+      const { signal } = abort
+      try {
+        const data = await read(await fetch(path, { signal }))
+        if (!signal.aborted) setState({ kind: 'ready', data })
+      } catch {
+        // What is on screen stays up when a later look fails.
+        if (!signal.aborted) setState((now) => (now.kind === 'ready' ? now : { kind: 'failed' }))
       }
     }
-
-    void refresh(true)
-    timer = window.setInterval(() => {
-      if (document.visibilityState === 'visible') void refresh(false)
-    }, REFRESH_MS)
-    function handleVisibility() {
-      if (document.visibilityState === 'visible') void refresh(false)
+    function refreshInView() {
+      if (document.visibilityState === 'visible') void refresh()
     }
-    document.addEventListener('visibilitychange', handleVisibility)
 
+    void refresh()
+    const timer = window.setInterval(refreshInView, REFRESH_MS)
+    document.addEventListener('visibilitychange', refreshInView)
     return () => {
-      cancelled = true
-      controller?.abort()
-      if (timer !== undefined) window.clearInterval(timer)
-      document.removeEventListener('visibilitychange', handleVisibility)
+      abort.abort()
+      window.clearInterval(timer)
+      document.removeEventListener('visibilitychange', refreshInView)
     }
-  }, [path, parse, allowMissing, attempt])
+  }, [path, read, attempt])
 
-  if (state.kind === 'ready') return { kind: 'ready', data: state.data, retry }
-  if (state.kind === 'failed') return { kind: 'failed', retry }
-  return { kind: 'loading', retry }
+  return { ...state, retry }
 }
 
-export function useActivity(): Loaded<Activity> {
-  const result = useLoaded('api/activity', parseActivityResponse, false)
-  if (result.kind === 'ready' && result.data !== null) {
-    return { kind: 'ready', data: result.data, retry: result.retry }
-  }
-  if (result.kind === 'ready') return { kind: 'failed', retry: result.retry }
-  return result
-}
-
-export function usePerson(id: string): Loaded<PersonActivity | null> {
-  const path = `api/people/${encodeURIComponent(id)}`
-  return useLoaded(path, parsePersonResponse, true)
-}
+export const useActivity = (): Loaded<Activity> => useLoaded('api/activity', readActivity)
+export const usePerson = (id: string): Loaded<PersonActivity | null> => useLoaded(`api/people/${encodeURIComponent(id)}`, readPersonActivity)

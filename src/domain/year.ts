@@ -30,8 +30,10 @@ export interface YearReview {
   yearBefore: number
 }
 
-function inYear(day: Day, yearText: string): boolean {
-  return day.slice(0, 4) === yearText
+/** The place of the largest number, the first one in a tie. Null when nothing is above 0. */
+function placeOfMost(numbers: number[]): number | null {
+  const most = Math.max(...numbers)
+  return most > 0 ? numbers.indexOf(most) : null
 }
 
 export function reviewOf(library: Library, year: number): YearReview {
@@ -85,13 +87,6 @@ export function reviewOf(library: Library, year: number): YearReview {
   }
   games.sort((a, b) => b.minutes - a.minutes || a.game.title.localeCompare(b.game.title) || a.game.id.localeCompare(b.game.id))
 
-  let busiestMonth: number | null = null
-  for (let index = 0; index < months.length; index += 1) {
-    const value = months[index] ?? 0
-    if (value <= 0) continue
-    if (busiestMonth === null || value > (months[busiestMonth] ?? 0)) busiestMonth = index
-  }
-
   const days = [...byDay.keys()].sort()
   let streak: YearReview['streak'] = null
   let run = 0
@@ -110,39 +105,31 @@ export function reviewOf(library: Library, year: number): YearReview {
     previous = day
   }
 
-  let biggestDay: YearReview['biggestDay'] = null
-  for (const day of days) {
-    const entry = byDay.get(day)
-    if (entry === undefined) continue
-    if (biggestDay !== null && entry.minutes <= biggestDay.minutes) continue
-    const dayGames: { game: Game; minutes: number }[] = []
-    for (const [id, gameMinutes] of entry.games) {
-      const game = gameById.get(id)
-      if (game !== undefined) dayGames.push({ game, minutes: gameMinutes })
-    }
-    dayGames.sort((a, b) => b.minutes - a.minutes || a.game.title.localeCompare(b.game.title))
-    biggestDay = { day, minutes: entry.minutes, games: dayGames.map((item) => item.game) }
-  }
-
-  let topWeekday: number | null = null
-  for (let index = 0; index < weekdayTotals.length; index += 1) {
-    const value = weekdayTotals[index] ?? 0
-    if (value <= 0) continue
-    if (topWeekday === null || value > (weekdayTotals[topWeekday] ?? 0)) topWeekday = index
+  const biggest = days[placeOfMost(days.map((day) => byDay.get(day)?.minutes ?? 0)) ?? -1]
+  const biggestEntry = biggest === undefined ? undefined : byDay.get(biggest)
+  const biggestDay = biggest === undefined || biggestEntry === undefined ? null : {
+    day: biggest,
+    minutes: biggestEntry.minutes,
+    games: [...biggestEntry.games]
+      .flatMap(([id, amount]) => {
+        const game = gameById.get(id)
+        return game === undefined ? [] : { game, amount }
+      })
+      .sort((a, b) => b.amount - a.amount || a.game.title.localeCompare(b.game.title))
+      .map(({ game }) => game),
   }
 
   const beatenGames = library.games.flatMap((game) => {
     if (game.beatenAt === null) return []
     const day = toDay(new Date(game.beatenAt))
-    if (!inYear(day, yearText)) return []
-    return [{ game, day, at: game.beatenAt }]
+    return day.slice(0, 4) !== yearText ? [] : [{ game, day, at: game.beatenAt }]
   })
   beatenGames.sort((a, b) => a.at - b.at || a.game.title.localeCompare(b.game.title))
-  const stats = beatenGames.length > 0 ? statsOf(library) : null
+  const { byGame: stats } = statsOf(library)
   const beaten = beatenGames.map(({ game, day }) => ({
     game,
     day,
-    minutes: totalMinutes(game, stats?.byGame.get(game.id)),
+    minutes: totalMinutes(game, stats.get(game.id)),
   }))
 
   return {
@@ -152,10 +139,10 @@ export function reviewOf(library: Library, year: number): YearReview {
     gamesPlayed: games.length,
     games,
     months,
-    busiestMonth,
+    busiestMonth: placeOfMost(months),
     streak,
     biggestDay,
-    topWeekday,
+    topWeekday: placeOfMost(weekdayTotals),
     beaten,
     yearBefore,
   }

@@ -1,4 +1,4 @@
-import { DAY_MS, MONTHS, addDays, parseDay, weekday } from './day'
+import { DAY_MS, MONTHS, addDays, pad, parseDay, weekday } from './day'
 import { statsOf } from './stats.ts'
 import type { Day, Game, GameId, Library, Session } from './types'
 
@@ -32,10 +32,6 @@ export function levelOf(minutes: number): 0 | 1 | 2 | 3 | 4 {
     if (minutes >= entry.min) level = entry.level
   }
   return level
-}
-
-function pad(value: number, length: number): string {
-  return String(value).padStart(length, '0')
 }
 
 function makeCell(day: Day, minutes: number, today: Day): Cell {
