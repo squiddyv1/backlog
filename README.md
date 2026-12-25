@@ -28,13 +28,21 @@ Type a game and a time. Short names work: `skyrim` becomes The Elder Scrolls V: 
 
 Your games sit in four lists: **Playing**, **Up next**, **Beaten** and **Shelved**. Each game you're playing shows the last four weeks, your progress and your total time. Add or take off time with one press.
 
-Can't decide what to play? Open **Up next** and press **Pick one for me**.
+Can't decide what to play? Open **Up next**, say whether you want something that fits in an evening, fits in a weekend or lasts, and press **Pick one for me**. Games that have waited longer come up more often.
 
 ![The list of games being played, each with its own art](docs/images/list.webp)
 
+### Times a session for you
+
+Type `hades start` when you begin and `stop` when you're done, and the time is logged. You can start on the computer and stop on your phone. A timer that ran for 8 hours or more was probably forgotten, so the app asks how long you really played.
+
+### Looks back on your year
+
+Press **Your 2026** above the heatmap to see your most played games, your busiest month, your longest streak, your biggest day and everything you beat.
+
 ### Gives every game its own page
 
-Press a title to open the game's page. It has the game's own heatmap, every session, and a note for where you left off. The art comes from Steam, Nintendo, PlayStation, Xbox or Wikipedia. If the picture is wrong, press **Change picture**.
+Press a title to open the game's page. It has the game's own heatmap, every session, and a note for where you left off. The art comes from Steam, Nintendo, PlayStation, Xbox or Wikipedia. If the picture is wrong, press **Change picture**. Hours from before you used the app go in **Played before Backlog**. They count in the total, but not on the heatmap.
 
 ![The page of Elden Ring, with its art, total time and heatmap](docs/images/game.webp)
 
@@ -84,6 +92,9 @@ Click the field at the top, or press `/`. Then type a line and press Enter.
 | `hades 45m yesterday` | Logs 45m yesterday |
 | `botw 2h 60% fri` | Logs 2h last Friday and sets your progress to 60% |
 | `Hollow Knight` | Adds the game to Up next, or opens it if you already have it |
+| `hades start` | Starts a timer for Hades |
+| `stop` | Stops the timer and logs the time |
+| `stop 1h 30m` | Stops the timer and logs 1h 30m instead |
 
 - **Another day:** `yesterday`, `fri`, `3 days ago`, `12 dec` and `2026-12-20` all work. You can also press a day on the heatmap, then **Log to this day**.
 - **Your own name for a game:** choose the last row in the list of suggestions.
@@ -160,7 +171,7 @@ npm start
 
 If it starts by itself, run `npm run build` and `systemctl --user restart backlog` in place of `npm start`. The first time you open the app after an update you may still see the old version. Reload it once more.
 
-**What leaves your computer.** The titles of your games, and what you type as a new game's name, go to Steam, Nintendo, PlayStation, Xbox and Wikipedia to find names and art. Your account name, password, notes and play time never do. There is no tracking.
+**What leaves your computer.** The titles of your games, and what you type as a new game's name, go to Steam, Nintendo, PlayStation, Xbox and Wikipedia to find names and art. To learn how long a game takes, the app sends its Steam number to [SteamSpy](https://steamspy.com). Your account name, password, notes and play time never do. There is no tracking.
 
 ## If something goes wrong
 
@@ -170,6 +181,7 @@ If it starts by itself, run `npm run build` and `systemctl --user restart backlo
 | No art behind a game | Give the game its full name on its page, or press **Change picture** and search or paste a link |
 | "Can't reach the server" | The computer or the app is off. Keep logging, and your changes are sent when it's back |
 | The phone can't open the page | Check that Tailscale is on, on both devices |
+| A game's length is missing or wrong | Lengths are estimates, and only known for games on Steam. Set your own under **Length** on the game's page |
 | Too much movement on screen | Turn on "reduce motion" on your device, and the app stops all animation |
 
 ## For developers

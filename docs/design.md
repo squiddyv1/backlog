@@ -1,6 +1,6 @@
 # Backlog design
 
-Each person tracks what they play. The core loop is: open the page, type a line, press Enter. Everything else supports that loop or stays out of its way. Accounts, saving and the first steps are in `docs/accounts.md`. There is no analytics. The only outside requests are for game names and art. The server makes them, and they carry a game's title and nothing else. Only a picture link that someone pasted is loaded straight from its own address.
+Each person tracks what they play. The core loop is: open the page, type a line, press Enter. Everything else supports that loop or stays out of its way. Accounts, saving and the first steps are in `docs/accounts.md`. There is no analytics. The only outside requests are for game names, art and lengths. The server makes them, and they carry a game's title, or its Steam number, and nothing else. Only a picture link that someone pasted is loaded straight from its own address.
 
 ## Look
 
@@ -33,7 +33,7 @@ Helpers are in `src/motion.ts`. They animate `transform`, `translate`, `opacity`
 
 ## Domain functions
 
-Types are in `src/domain/types.ts`. Do not change that file. All functions are pure. `now` and `today` are always passed in.
+Types are in `src/domain/types.ts`. All functions are pure. `now` and `today` are always passed in.
 
 `src/domain/day.ts`
 - `toDay(date: Date): Day` uses local getters.
@@ -50,6 +50,7 @@ Types are in `src/domain/types.ts`. Do not change that file. All functions are p
 - Progress: `0%` to `100%`.
 - Days: `today`, `yesterday`, `3d ago`, `3 days ago`, a weekday name or 3-letter form (the most recent such day before today), `12 dec`, `dec 12` (the most recent such date not after today), `2026-12-20`. A future day is not a token.
 - `matchGames(title: string, games: Game[]): Game[]` ranks an exact title, then title prefix, then a prefix of a later word, then substring, then initials (`botw`). Case, accents and punctuation are ignored. Within a rank, `playing` games come first, then shorter titles. An empty title gives `[]`.
+- `start` at either end and `stop` are commands, given as `command` in the parsed line. `start` counts only beside a title and without a time, progress or day, so `Cold Start 1h` is a title. `stop` counts only while a timer runs, alone or with a time, and with or without the name of the game that is running. A line that is the title of a game on the shelf is never a command.
 - `toIntent(line: ParsedLine, target: Target | null, today: Day): Intent`. No target gives `empty`. With minutes or progress it gives `log` with `day ?? today`. Otherwise an existing game gives `open` and a new title gives `add`.
 
 `src/domain/library.ts`
@@ -58,7 +59,13 @@ Types are in `src/domain/types.ts`. Do not change that file. All functions are p
   - `add` creates a `next` game. If the title already exists (ignoring case and outer spaces) the library comes back unchanged.
   - `log` with a new title creates the game as `playing`. A `log` whose new title already exists uses that game. Minutes create one session. Progress sets the game's progress. An existing `next` or `shelved` game moves to `playing`. A `beaten` game stays `beaten`.
   - `edit` with status `beaten` sets progress to 100 unless the patch sets progress. Clamp and round progress. A blank title is ignored.
-  - `removeGame` also removes its sessions.
+  - `removeGame` also removes its sessions, and its timer.
+  - `startTimer` moves the game to `playing` like a log does. A timer that runs for another game is stopped and logged first, unless it is forgotten. Then nothing changes.
+  - `stopTimer` logs the measured time, or the minutes it is given, on the day the timer was started. Under a minute logs nothing. The session gets the timer's id, so two devices that stop the same timer log it once.
+- `combine` keeps the larger `playedBefore` of a game that both libraries have.
+
+`src/domain/timer.ts`
+- `elapsedMinutes(timer, now)`, `isForgotten(timer, now)` (8 hours or more) and `sessionOf(timer, minutes, now)`.
 - `minutesByGame(library): Map<GameId, number>` and `lastPlayed(library): Map<GameId, Day>`
 - `shelf(library, status: Status): Game[]`. `playing` sorts by last played, newest first, with never-played by `addedAt`. The others sort by `addedAt`, newest first.
 
@@ -78,12 +85,20 @@ Types are in `src/domain/types.ts`. Do not change that file. All functions are p
 `src/domain/stats.ts`
 - `statsOf(library): Stats` counts minutes, last day and sessions per game and per day in one pass, and remembers the answer until a session changes.
 
+- `totalMinutes(game, stats)` adds `playedBefore`. Use it wherever a game's total is shown. Time played before has no day, so it is never in a heatmap, a streak or a year.
+
+`src/domain/year.ts`
+- `reviewOf(library, year): YearReview` holds everything on the year page.
+
+`src/domain/pick.ts`
+- `candidates(games, wish)` and `pickGame(games, wish, now, random, last)`. An evening is up to 5 hours, a weekend up to 15, a long one 30 or more. A game without a known length fits none of these. A game's chance grows with each month it waits, up to twelve times that of a new one, and the last pick isn't given twice in a row.
+
 `src/domain/codec.ts`
 - `encode(library): string` pretty-prints JSON.
-- `decode(text: string): Library | null` treats the text as untrusted. It checks every field and clamps nothing. Fields it does not know are ignored, so backups from older versions still load. Any bad field, duplicate id, or session with an unknown game gives `null`.
+- `decode(text: string): Library | null` treats the text as untrusted. It checks every field and clamps nothing. Fields it does not know are ignored, and fields that came later may be missing, so backups from older versions still load. Any bad field, duplicate id, or session with an unknown game gives `null`.
 
 `src/domain/sample.ts`
-- `sampleLibrary(today: Day): Library`. Deterministic (small seeded generator, no `Math.random`). About 11 real, well-known games across all four statuses with platforms, notes and progress, and about 13 months of believable sessions with busy weekends, quiet weeks, one long streak, and play on today and yesterday.
+- `sampleLibrary(today: Day): Library`. Deterministic (small seeded generator, no `Math.random`). 14 real, well-known games across all four statuses with platforms, notes and progress, and about 13 months of believable sessions with busy weekends, quiet weeks, one long streak, and play on today and yesterday.
 
 ## Store
 
@@ -106,17 +121,20 @@ Log bar. The heading `What did you play?` is the field's label. The field is foc
 - A combobox list floats under that line while there is a title, with up to 5 matches from the shelf, then up to 5 real names marked `New`, then a row `Add "hollow" as a new game`, which is left out on an exact match. The first match from the shelf is selected. Without one, the real name is selected if it is surely the same game, and otherwise the typed name is. Arrow keys move, Enter submits, Escape closes. The selected row stays the target after the list closes.
 - After submit the field clears, keeps focus, and a toast confirms with `Undo`.
 
+Timer. While one runs, a strip under the log line shows the game, the time so far, `Stop and log` and `Discard`. The time changes once a minute and nothing blinks. After 8 hours the strip asks `How long did you play?` with `1h` to `4h` instead, because the timer was most likely forgotten. The timer is part of the library, so it runs on every device and also offline.
+
 Heatmap. It sits straight on the page.
 - The heading is the finding, `265h 20m in the last year`. The line under it reads `163 days played. 18 day streak, best 18.` On hover or keyboard focus of a cell that line shows `Sat 12 Dec. 2h 15m. Hades, Celeste.` It has a fixed height.
 - Two selects sit at the right of the heading: range (`Last 12 months`, then years) and game (`All games`, then titles).
 - The grid is a `role="grid"` with one tab stop. Arrow keys move by day and week. Month labels run above and `Mon`, `Wed`, `Fri` at left. On narrow screens the grid scrolls sideways and starts at today. Today has an outline.
+- A link `Your 2026` beside the selects opens the year page for the chosen year.
 - A legend runs from `Less` to `More` with a title on each swatch.
 - Selecting a day opens that day's sessions under the grid, with a remove button on each and a button `Log to this day` that puts ` 2026-12-20` in the log bar with the caret at the start. Selecting it again, or Escape, closes it.
 
 Games. Four tabs with counts: Playing, Up next, Beaten, Shelved. Under them is a list with one row per game, each with a faint band of its art behind it. Text on a band is lighter, so it passes 4.5:1 over any picture.
 - Every row has the title, which opens the game page, and a line with the platform and where you left off, cut to one line.
 - Playing rows also show the last 4 weeks as a strip of 28 day cells in the heatmap's colours, progress, total time with the last day played, and `+30m` and `+1h` buttons that log to today in one tap. `−30m` takes time off the last day played, newest session first, and never reaches into an earlier day. Progress is a real `<input type="range" step="5">` drawn as a thin bar. A change saves on release. Reaching 100 shows a toast with `Mark as beaten`.
-- Up next rows have a `Start playing` button. With two or more games the tab has a `Pick one for me` button that runs a highlight down the rows for about a second, lands on one, and offers `Start playing`.
+- Up next rows have a `Start playing` button. With two or more games the tab has a select (`Anything`, `Fits in an evening`, `Fits in a weekend`, `A long one`, `Waiting longest`) and a `Pick one for me` button. It runs a highlight down the rows that qualify for about a second, lands on one, says why, and offers `Start playing`.
 - Beaten and Shelved rows show progress as text and total time.
 - An empty tab has one plain sentence saying how to fill it.
 
@@ -124,7 +142,12 @@ Game page. Each game has its own address, `#game/<id>`, so Back works and a page
 - The game's art fills the top and fades into the page at the bottom and sides. Text starts where the art is faint.
 - `All games` goes back. `Change picture` opens a panel with a title search, a field for an image link, `Find automatically` and `No picture`.
 - Under the title are the platform, total time and last day played, then `+30m`, `+1h`, `+2h` and `−30m`, then the heatmap for this game alone.
-- Below are `Where you left off`, the sessions, status, progress, title, platform and `Remove game`. Edits save on blur, on change, or when the page closes. There is no save button. Removing goes back and shows an undo toast.
+- `Start timer` sits beside the time buttons, and becomes `Stop timer, 42m`.
+- Below are `Where you left off`, the sessions, status, progress, title, platform, `Played before Backlog`, `Length` and `Remove game`. Edits save on blur, on change, or when the page closes. There is no save button. Removing goes back and shows an undo toast.
+
+Year page. `#year/2026`, or `#sample/year/2026`. The backdrop is the game played most. Under the totals are the five most played games on bands of their own art, a bar for each month in the heatmap's colours, the longest streak, the biggest day, the favourite weekday, and what was beaten. A select at the top changes the year.
+
+Lengths. The server answers `/api/length?title=…` with rough minutes, or null. It finds the game on Steam and asks SteamSpy how long people played it, one request a second. The median is too low for story games and the average too high, so it takes the geometric mean of the two. The app asks for the games in Up next while that tab is open. A length the person typed is never replaced.
 
 Names. `/api/names/steam` answers first. `/api/names/wikipedia` is asked only when Steam isn't sure, because Wikipedia allows short bursts only. It knows nicknames such as `botw`. A name is surely the same game when the title or nickname matches, or when it is the only one that fits. If the lookup fails, logging works as typed.
 

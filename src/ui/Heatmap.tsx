@@ -6,6 +6,7 @@ import { addDays, formatDay, formatMinutes, parseDay } from '../domain/day'
 import type { Day, Game, GameId, Library, Session } from '../domain/types'
 import { dispatch } from '../store'
 import { isChangingPage, play } from '../motion'
+import { yearHref } from '../route'
 import { CountUp } from './CountUp'
 import { HeatmapGrid } from './HeatmapGrid'
 import { useToast } from './Toast'
@@ -19,6 +20,8 @@ interface HeatmapProps {
   readOnly?: boolean
   onLogToDay?: (day: Day) => void
   onTrySample?: () => void
+  /** Saves the home scroll before opening the year review. */
+  onYearClick?: () => void
 }
 
 interface HeatmapStyle extends CSSProperties {
@@ -38,7 +41,7 @@ const WEEKDAY_LABELS = [
   { index: 5, label: 'Fri' },
 ]
 
-export function Heatmap({ library, today, gameId, readOnly, onLogToDay, onTrySample }: HeatmapProps) {
+export function Heatmap({ library, today, gameId, readOnly, onLogToDay, onTrySample, onYearClick }: HeatmapProps) {
   const toast = useToast()
   const [rangeKey, setRangeKey] = useState('trailing')
   const [gameFilter, setGameFilter] = useState<GameId | null>(gameId ?? null)
@@ -231,6 +234,8 @@ export function Heatmap({ library, today, gameId, readOnly, onLogToDay, onTrySam
 
   const selectedInfo = selectedDay ? cellMap.get(selectedDay) : undefined
   const selectedSessions = selectedDay ? sessionsOn(library, selectedDay, activeGameId) : []
+  const linkYear = effectiveRangeKey === 'trailing' ? Number(today.slice(0, 4)) : Number(effectiveRangeKey)
+  const showYearLink = onYearClick !== undefined && !gameId && !readOnly && !empty
 
   return (
     <section className="activity" aria-label="Activity">
@@ -268,6 +273,11 @@ export function Heatmap({ library, today, gameId, readOnly, onLogToDay, onTrySam
                 ))}
               </select>
             </label>
+          )}
+          {showYearLink && (
+            <a className="button" href={yearHref(linkYear)} onClick={onYearClick}>
+              Your {linkYear}
+            </a>
           )}
         </div>
       </div>

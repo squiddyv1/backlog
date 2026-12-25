@@ -122,6 +122,8 @@ describe('api and static server', () => {
         art: { kind: 'image', url: 'https://example.com/hades.jpg', wide: true, foundFor: null },
         addedAt: now - 40 * 24 * 60 * 60 * 1000,
         beatenAt: null,
+        playedBefore: 0,
+        length: { kind: 'auto' },
       }],
       sessions: [{
         id: 's1',
@@ -130,6 +132,7 @@ describe('api and static server', () => {
         minutes: 90,
         loggedAt: now - 1000,
       }],
+      timer: null,
     }
   }
 
@@ -242,7 +245,7 @@ describe('api and static server', () => {
 
     const first = await fetch(url('/api/library'), { headers: { Cookie: alice } })
     expect(first.status).toBe(200)
-    expect(await readJson(first)).toEqual({ revision: 0, library: { version: 1, games: [], sessions: [] } })
+    expect(await readJson(first)).toEqual({ revision: 0, library: { version: 1, games: [], sessions: [], timer: null } })
 
     const gameLibrary = {
       version: 1,
@@ -256,8 +259,11 @@ describe('api and static server', () => {
         art: { kind: 'auto' },
         addedAt: 1,
         beatenAt: null,
+        playedBefore: 0,
+        length: { kind: 'auto' },
       }],
       sessions: [],
+      timer: null,
     }
     const saved = await putJson('/api/library', { revision: 0, library: gameLibrary }, { Cookie: alice })
     expect(saved.status).toBe(200)
@@ -272,7 +278,7 @@ describe('api and static server', () => {
     expect(await readJson(bad)).toEqual({ error: 'bad-library' })
 
     const bobLibrary = await fetch(url('/api/library'), { headers: { Cookie: bob } })
-    expect(await readJson(bobLibrary)).toEqual({ revision: 0, library: { version: 1, games: [], sessions: [] } })
+    expect(await readJson(bobLibrary)).toEqual({ revision: 0, library: { version: 1, games: [], sessions: [], timer: null } })
 
     const next = await putJson(
       '/api/library',
@@ -328,6 +334,55 @@ describe('api and static server', () => {
     for (const since of ['', `${id}.0`, 'someone-else.1']) {
       expect(field(await readJson(await get(`/api/session?since=${since}`)), 'saved')).toEqual({ revision: 1, library: full })
     }
+  })
+
+  it('starts and stops a timer with patches, and an old patch keeps it', async () => {
+    const alice = await register('Alice')
+    const current = Date.now()
+    const today = toDay(new Date(current))
+    const game = {
+      id: 'g1',
+      title: 'Hades',
+      platform: 'PC',
+      status: 'playing',
+      progress: 0,
+      note: '',
+      art: { kind: 'auto' },
+      addedAt: current - 1000,
+      beatenAt: null,
+      playedBefore: 0,
+      length: { kind: 'auto' },
+    }
+    const base = { version: 1, games: [game], sessions: [] as unknown[], timer: null }
+    const saved = () => fetch(url('/api/library'), { headers: { Cookie: alice } }).then(readJson)
+    const put = await putJson('/api/library', { revision: 0, library: base }, { Cookie: alice })
+    expect(put.status).toBe(200)
+    const patch = (revision: number, change: unknown) => fetch(url('/api/library'), {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Cookie: alice },
+      body: JSON.stringify({ revision, change }),
+    })
+    const none = { put: [], removed: [] }
+    const timer = { id: 't1', gameId: 'g1', startedAt: current - 30 * 60_000 }
+    const started = await patch(1, { games: none, sessions: none, timer })
+    expect(started.status).toBe(200)
+    expect(await readJson(started)).toEqual({ revision: 2 })
+    expect(await saved()).toEqual({ revision: 2, library: { ...base, timer } })
+
+    const editedGame = { ...game, note: 'From an old client' }
+    const edited = await patch(2, { games: { put: [editedGame], removed: [] }, sessions: none })
+    expect(edited.status).toBe(200)
+    expect(await readJson(edited)).toEqual({ revision: 3 })
+    expect(await saved()).toEqual({ revision: 3, library: { ...base, games: [editedGame], timer } })
+
+    const session = { id: 't1', gameId: 'g1', day: today, minutes: 30, loggedAt: current }
+    const stopped = await patch(3, { games: none, sessions: { put: [session], removed: [] }, timer: null })
+    expect(stopped.status).toBe(200)
+    expect(await readJson(stopped)).toEqual({ revision: 4 })
+    expect(await saved()).toEqual({
+      revision: 4,
+      library: { ...base, games: [editedGame], sessions: [session], timer: null },
+    })
   })
 
   it('shares activity without notes and gives a public person library', async () => {

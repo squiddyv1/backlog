@@ -6,6 +6,7 @@ export interface ParsedLine {
   day: Day | null
   minutes: number | null
   progress: number | null
+  command: 'start' | 'stop' | null
 }
 
 type TokenKind = 'day' | 'minutes' | 'progress'
@@ -192,8 +193,45 @@ const MATCHERS: Matcher[] = [
   },
 ]
 
+function readCommand(
+  text: string,
+  rest: string,
+  existing: Set<string>,
+  running: Game | null,
+  hasTime: boolean,
+): { command: 'start' | 'stop'; title: string } | null {
+  if (existing.has(text.trim().toLowerCase())) return null
+  if (!hasTime) {
+    const suffixStart = /^(.*\S)\s+start$/i.exec(rest)
+    if (suffixStart) {
+      const title = (suffixStart[1] ?? '').trim()
+      if (title !== '') return { command: 'start', title }
+    }
+    const prefixStart = /^start\s+(\S.*)$/i.exec(rest)
+    if (prefixStart) {
+      const title = (prefixStart[1] ?? '').trim()
+      if (title !== '') return { command: 'start', title }
+    }
+  }
+  if (running !== null) {
+    if (/^stop$/i.test(rest)) return { command: 'stop', title: '' }
+    const suffixStop = /^(.*\S)\s+stop$/i.exec(rest)
+    if (suffixStop) {
+      const title = (suffixStop[1] ?? '').trim()
+      if (title !== '' && matchGames(title, [running]).length > 0) return { command: 'stop', title }
+    }
+  }
+  return null
+}
+
 /** `picked` is a name chosen from the suggestions. Like a title on the shelf, it is never read as a time or a day. */
-export function parseLine(text: string, games: Game[], today: Day, picked: string | null = null): ParsedLine {
+export function parseLine(
+  text: string,
+  games: Game[],
+  today: Day,
+  picked: string | null = null,
+  running: Game | null = null,
+): ParsedLine {
   const existing = new Set(games.map(game => game.title.trim().toLowerCase()))
   if (picked !== null) existing.add(picked.toLowerCase())
   const taken = new Set<TokenKind>()
@@ -221,14 +259,27 @@ export function parseLine(text: string, games: Game[], today: Day, picked: strin
     rest = result.rest
   }
 
+  if (progress === null && day === null) {
+    const found = readCommand(text, rest, existing, running, minutes !== null)
+    if (found !== null) {
+      return {
+        title: found.title,
+        day: null,
+        minutes: found.command === 'stop' ? minutes : null,
+        progress: null,
+        command: found.command,
+      }
+    }
+  }
+
   // "Black Friday" typed as a new game is a title, not a day.
   const lastWord = text.trim().split(/\s+/).at(-1)?.toLowerCase() ?? ''
   const onlyWeekday = minutes === null && progress === null && WEEKDAY_NUMBERS.has(lastWord)
   if (onlyWeekday && rest !== '' && matchGames(rest, games).length === 0) {
-    return { title: text.trim(), day: null, minutes, progress }
+    return { title: text.trim(), day: null, minutes, progress, command: null }
   }
 
-  return { title: rest.trim(), day, minutes, progress }
+  return { title: rest.trim(), day, minutes, progress, command: null }
 }
 
 function normalize(text: string): string {
@@ -279,6 +330,8 @@ export function matchGames(title: string, games: Game[]): Game[] {
 }
 
 export function toIntent(line: ParsedLine, target: Target | null, today: Day): Intent {
+  if (line.command === 'stop') return { kind: 'stop', minutes: line.minutes }
+  if (line.command === 'start') return target === null ? { kind: 'empty' } : { kind: 'start', target }
   if (target === null) return { kind: 'empty' }
   if (line.minutes !== null || line.progress !== null) {
     return {

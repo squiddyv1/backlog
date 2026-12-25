@@ -1,4 +1,4 @@
-import type { Library } from './types.ts'
+import type { Library, Timer } from './types.ts'
 
 interface ListChange<T> {
   /** New items, and items that differ. */
@@ -10,6 +10,8 @@ interface ListChange<T> {
 export interface Change {
   games: ListChange<Library['games'][number]>
   sessions: ListChange<Library['sessions'][number]>
+  /** Left out when it stays as it is. */
+  timer?: Timer | null
 }
 
 function changedItems<T extends { id: string }>(before: T[], after: T[]): ListChange<T> {
@@ -31,15 +33,28 @@ function applyTo<T extends { id: string }>(items: T[], change: ListChange<T>): T
     if (removed.has(item.id)) return []
     const next = put.get(item.id)
     put.delete(item.id)
-    return next ?? item
+    // A device that still runs an older version leaves out what it doesn't know, and that must stay.
+    return next === undefined ? item : { ...item, ...next }
   })
   return [...kept, ...put.values()]
 }
 
 export function changeBetween(before: Library, after: Library): Change {
-  return { games: changedItems(before.games, after.games), sessions: changedItems(before.sessions, after.sessions) }
+  return {
+    games: changedItems(before.games, after.games),
+    sessions: changedItems(before.sessions, after.sessions),
+    ...(before.timer?.id === after.timer?.id ? {} : { timer: after.timer }),
+  }
 }
 
 export function applyChange(library: Library, change: Change): Library {
-  return { version: 1, games: applyTo(library.games, change.games), sessions: applyTo(library.sessions, change.sessions) }
+  const games = applyTo(library.games, change.games)
+  const timer = change.timer === undefined ? library.timer : change.timer
+  return {
+    version: 1,
+    games,
+    sessions: applyTo(library.sessions, change.sessions),
+    // The game may have been removed by a device that doesn't know about timers.
+    timer: change.timer === undefined && !games.some(game => game.id === timer?.gameId) ? null : timer,
+  }
 }

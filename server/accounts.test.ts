@@ -8,7 +8,7 @@ import type { Library } from '../src/domain/types.ts'
 import type { Accounts } from './accounts.ts'
 import { openAccounts } from './accounts.ts'
 
-const EMPTY: Library = { version: 1, games: [], sessions: [] }
+const EMPTY: Library = { version: 1, games: [], sessions: [], timer: null }
 
 function libraryWith(title: string): Library {
   const library = decode(JSON.stringify({

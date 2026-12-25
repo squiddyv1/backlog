@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
+import { decode, encode } from './codec'
 import { parseDay } from './day'
 import { combine, emptyLibrary, lastPlayed, minutesByGame, rebase, recentlyPlayed, reduce, revert, shelf, takeOff } from './library'
-import type { Day, Game, GameId, Library, Session, SessionId } from './types'
+import type { Day, Game, GameId, Library, Session, SessionId, Timer } from './types'
 
 function day(text: string): Day {
   const parsed = parseDay(text)
@@ -28,12 +29,22 @@ function makeGame(id: string, title: string, overrides: Partial<Game> = {}): Gam
     art: { kind: 'auto' },
     addedAt: 0,
     beatenAt: null,
+    playedBefore: 0,
+    length: { kind: 'auto' },
     ...overrides,
   }
 }
 
 function makeSession(id: string, gameId: string, dayText: string, minutes: number, loggedAt: number): Session {
   return { id: sid(id), gameId: gid(gameId), day: day(dayText), minutes, loggedAt }
+}
+
+function makeTimer(id: string, gameId: string, startedAt: number): Timer {
+  return { id: sid(id), gameId: gid(gameId), startedAt }
+}
+
+function at(year: number, month: number, date: number, hour = 12, minute = 0): number {
+  return new Date(year, month - 1, date, hour, minute).getTime()
 }
 
 function sequenceIds(): () => string {
@@ -52,7 +63,7 @@ function onlyGame(library: Library): Game {
 
 describe('reduce add', () => {
   it('starts with an empty version 1 library', () => {
-    expect(emptyLibrary).toEqual({ version: 1, games: [], sessions: [] })
+    expect(emptyLibrary).toEqual({ version: 1, games: [], sessions: [], timer: null })
   })
 
   it('creates an up-next game', () => {
@@ -68,6 +79,8 @@ describe('reduce add', () => {
         art: { kind: 'auto' },
         addedAt: 1000,
         beatenAt: null,
+        playedBefore: 0,
+        length: { kind: 'auto' },
       },
     ])
     expect(library.sessions).toEqual([])
@@ -112,6 +125,8 @@ describe('reduce log', () => {
         art: { kind: 'auto' },
         addedAt: 1000,
         beatenAt: null,
+        playedBefore: 0,
+        length: { kind: 'auto' },
       },
     ])
     expect(library.sessions).toEqual([
@@ -229,6 +244,134 @@ describe('reduce log', () => {
   })
 })
 
+describe('start timer', () => {
+  it('creates a playing game for a new title', () => {
+    const library = reduce(emptyLibrary, { type: 'startTimer', target: { kind: 'new', title: '  Hades  ' } }, 1000, sequenceIds())
+    expect(library.games).toEqual([makeGame('id-1', 'Hades', { status: 'playing', addedAt: 1000 })])
+    expect(library.timer).toEqual(makeTimer('id-2', 'id-1', 1000))
+    expect(library.sessions).toEqual([])
+  })
+
+  it('moves next and shelved games to playing but leaves beaten games beaten', () => {
+    for (const status of ['next', 'shelved'] as const) {
+      const game = makeGame('g1', 'Hades', { status })
+      const library: Library = { version: 1, games: [game], sessions: [], timer: null }
+      const started = reduce(library, { type: 'startTimer', target: { kind: 'existing', game } }, 1000, () => 't1')
+      expect(onlyGame(started).status).toBe('playing')
+      expect(onlyGame(started).beatenAt).toBeNull()
+    }
+    const beaten = makeGame('g1', 'Hades', { status: 'beaten', progress: 100, beatenAt: 50 })
+    const library: Library = { version: 1, games: [beaten], sessions: [], timer: null }
+    const started = reduce(library, { type: 'startTimer', target: { kind: 'existing', game: beaten } }, 1000, () => 't1')
+    expect(onlyGame(started)).toEqual(beaten)
+    expect(started.timer).toEqual(makeTimer('t1', 'g1', 1000))
+  })
+
+  it('changes nothing when that game already runs', () => {
+    const game = makeGame('g1', 'Hades')
+    const library: Library = { version: 1, games: [game], sessions: [], timer: makeTimer('t1', 'g1', 1000) }
+    const result = reduce(library, { type: 'startTimer', target: { kind: 'existing', game } }, 1000 + 60 * 60_000, sequenceIds())
+    expect(result).toBe(library)
+  })
+
+  it('logs another running game with its measured time and the old timer id', () => {
+    const startedAt = at(2026, 12, 20, 10)
+    const now = startedAt + 45 * 60_000
+    const one = makeGame('g1', 'Hades')
+    const two = makeGame('g2', 'Celeste', { status: 'next' })
+    const library: Library = { version: 1, games: [one, two], sessions: [], timer: makeTimer('t-old', 'g1', startedAt) }
+    const result = reduce(library, { type: 'startTimer', target: { kind: 'existing', game: two } }, now, () => 't-new')
+    expect(result.timer).toEqual(makeTimer('t-new', 'g2', now))
+    expect(result.sessions).toEqual([
+      { id: sid('t-old'), gameId: gid('g1'), day: day('2026-12-20'), minutes: 45, loggedAt: now },
+    ])
+    expect(result.games.find(game => game.id === gid('g2'))?.status).toBe('playing')
+  })
+
+  it('changes nothing while the running timer is forgotten', () => {
+    const startedAt = at(2026, 12, 20, 10)
+    const one = makeGame('g1', 'Hades')
+    const two = makeGame('g2', 'Celeste')
+    const library: Library = { version: 1, games: [one, two], sessions: [], timer: makeTimer('t1', 'g1', startedAt) }
+    const result = reduce(
+      library,
+      { type: 'startTimer', target: { kind: 'existing', game: two } },
+      startedAt + 8 * 60 * 60_000,
+      sequenceIds(),
+    )
+    expect(result).toBe(library)
+  })
+
+  it('changes nothing for an unknown game', () => {
+    const library: Library = { version: 1, games: [makeGame('g1', 'Hades')], sessions: [], timer: null }
+    const result = reduce(
+      library,
+      { type: 'startTimer', target: { kind: 'existing', game: makeGame('missing', 'Gone') } },
+      1000,
+      sequenceIds(),
+    )
+    expect(result).toBe(library)
+  })
+})
+
+describe('stop timer', () => {
+  const startedAt = at(2026, 12, 20, 10)
+  function running(): Library {
+    return { version: 1, games: [makeGame('g1', 'Hades')], sessions: [], timer: makeTimer('t1', 'g1', startedAt) }
+  }
+
+  it('logs the measured minutes on the day the timer started', () => {
+    const now = startedAt + 45 * 60_000
+    const stopped = reduce(running(), { type: 'stopTimer', minutes: null }, now, sequenceIds())
+    expect(stopped.timer).toBeNull()
+    expect(stopped.sessions).toEqual([
+      { id: sid('t1'), gameId: gid('g1'), day: day('2026-12-20'), minutes: 45, loggedAt: now },
+    ])
+  })
+
+  it('uses stated minutes instead of the measured time', () => {
+    const stopped = reduce(running(), { type: 'stopTimer', minutes: 20 }, startedAt + 45 * 60_000, sequenceIds())
+    expect(stopped.sessions[0]?.minutes).toBe(20)
+  })
+
+  it('logs nothing under a minute but clears the timer', () => {
+    const stopped = reduce(running(), { type: 'stopTimer', minutes: null }, startedAt + 59_000, sequenceIds())
+    expect(stopped.timer).toBeNull()
+    expect(stopped.sessions).toEqual([])
+  })
+
+  it('caps stated minutes at 1440', () => {
+    const stopped = reduce(running(), { type: 'stopTimer', minutes: 5000 }, startedAt + 60_000, sequenceIds())
+    expect(stopped.sessions[0]?.minutes).toBe(1440)
+  })
+
+  it('changes nothing without a timer', () => {
+    const library: Library = { version: 1, games: [makeGame('g1', 'Hades')], sessions: [], timer: null }
+    expect(reduce(library, { type: 'stopTimer', minutes: null }, 1000, sequenceIds())).toBe(library)
+  })
+})
+
+describe('discard timer', () => {
+  it('clears a running timer and leaves the rest', () => {
+    const session = makeSession('s1', 'g1', '2026-12-20', 30, 1)
+    const library: Library = {
+      version: 1,
+      games: [makeGame('g1', 'Hades')],
+      sessions: [session],
+      timer: makeTimer('t1', 'g1', 2),
+    }
+    const discarded = reduce(library, { type: 'discardTimer' }, 3, sequenceIds())
+    expect(discarded.timer).toBeNull()
+    expect(discarded.games).toEqual(library.games)
+    expect(discarded.sessions).toEqual(library.sessions)
+  })
+
+  it('changes nothing without a timer', () => {
+    const library: Library = { version: 1, games: [], sessions: [], timer: null }
+    expect(reduce(library, { type: 'discardTimer' }, 3, sequenceIds())).toBe(library)
+  })
+})
+
 describe('reduce edit and removal', () => {
   it('marks beaten as 100 unless progress is patched, and clamps and rounds progress', () => {
     let library = reduce(emptyLibrary, { type: 'edit', id: gid('missing'), patch: { note: 'x' } }, 1, sequenceIds())
@@ -287,6 +430,23 @@ describe('reduce edit and removal', () => {
     expect(onlyGame(library).title).toBe('Celeste')
   })
 
+  it('edits playedBefore and length', () => {
+    let library = reduce(emptyLibrary, { type: 'add', title: 'Hades' }, 1, sequenceIds())
+    const game = onlyGame(library)
+    library = reduce(
+      library,
+      {
+        type: 'edit',
+        id: game.id,
+        patch: { playedBefore: 90, length: { kind: 'known', minutes: 600, foundFor: 'Hades' } },
+      },
+      2,
+      sequenceIds(),
+    )
+    expect(onlyGame(library).playedBefore).toBe(90)
+    expect(onlyGame(library).length).toEqual({ kind: 'known', minutes: 600, foundFor: 'Hades' })
+  })
+
   it('removes a game with its sessions and removes single sessions', () => {
     let library: Library = {
       version: 1,
@@ -295,6 +455,7 @@ describe('reduce edit and removal', () => {
         makeSession('s1', 'g1', '2026-12-20', 30, 1),
         makeSession('s2', 'g2', '2026-12-21', 45, 2),
       ],
+      timer: null,
     }
     library = reduce(library, { type: 'removeSession', id: sid('s2') }, 3, sequenceIds())
     expect(library.sessions.map(session => session.id)).toEqual(['s1'])
@@ -305,8 +466,20 @@ describe('reduce edit and removal', () => {
     expect(library.sessions).toEqual([])
   })
 
+  it('clears only the timer of the removed game', () => {
+    const timer = makeTimer('t1', 'g1', 10)
+    const library: Library = {
+      version: 1,
+      games: [makeGame('g1', 'Hades'), makeGame('g2', 'Celeste')],
+      sessions: [],
+      timer,
+    }
+    expect(reduce(library, { type: 'removeGame', id: gid('g2') }, 20, sequenceIds()).timer).toEqual(timer)
+    expect(reduce(library, { type: 'removeGame', id: gid('g1') }, 20, sequenceIds()).timer).toBeNull()
+  })
+
   it('replaces the library', () => {
-    const replacement: Library = { version: 1, games: [makeGame('g1', 'Hades')], sessions: [] }
+    const replacement: Library = { version: 1, games: [makeGame('g1', 'Hades')], sessions: [], timer: null }
     expect(reduce(emptyLibrary, { type: 'replace', library: replacement }, 1, sequenceIds())).toBe(replacement)
   })
 })
@@ -330,6 +503,7 @@ describe('library summaries', () => {
       makeSession('s3', 'g2', '2026-12-21', 60, 150),
       makeSession('s4', 'g2', '2026-12-21', 15, 160),
     ],
+    timer: null,
   }
 
   it('sums minutes and finds last played days', () => {
@@ -356,6 +530,7 @@ describe('revert', () => {
     version: 1,
     games: [makeGame('g1', 'Hades', { progress: 20 })],
     sessions: [makeSession('s1', 'g1', '2026-12-20', 30, 1)],
+    timer: null,
   }
 
   it('undoes a log and keeps a note written afterwards', () => {
@@ -393,7 +568,7 @@ describe('revert', () => {
   })
 
   it('undoes loading a backup', () => {
-    const backup: Library = { version: 1, games: [makeGame('g1', 'Portal'), makeGame('g9', 'Doom')], sessions: [] }
+    const backup: Library = { version: 1, games: [makeGame('g1', 'Portal'), makeGame('g9', 'Doom')], sessions: [], timer: null }
     const after = reduce(before, { type: 'replace', library: backup }, 2, () => 'x')
     expect(revert(after, before, after)).toEqual(before)
   })
@@ -415,6 +590,7 @@ describe('recentlyPlayed', () => {
         makeSession('2', 'b', '2026-12-22', 30, 200),
         makeSession('3', 'c', '2026-12-01', 30, 300),
       ],
+      timer: null,
     }
     expect(recentlyPlayed(library).map(game => game.title)).toEqual(['Evening', 'Morning', 'Backdated', 'New', 'Old'])
   })
@@ -430,6 +606,7 @@ describe('take off', () => {
       makeSession('second', 'h', '2026-12-22', 20, 3),
       makeSession('other', 'c', '2026-12-22', 45, 4),
     ],
+    timer: null,
   }
   const minutes = (from: Library) => from.sessions.map(session => [session.id, session.minutes])
   const off = (from: Library, amount: number) => reduce(from, { type: 'takeOff', id: gid('h'), minutes: amount }, 9, sequenceIds())
@@ -444,7 +621,7 @@ describe('take off', () => {
   })
 
   it('does nothing for a game without time', () => {
-    const unplayed: Library = { version: 1, games: [makeGame('h', 'Hades')], sessions: [] }
+    const unplayed: Library = { version: 1, games: [makeGame('h', 'Hades')], sessions: [], timer: null }
     expect(off(unplayed, 30)).toBe(unplayed)
   })
 
@@ -459,6 +636,7 @@ describe('rebase', () => {
     version: 1,
     games: [makeGame('h', 'Hades', { progress: 10 }), makeGame('c', 'Celeste')],
     sessions: [makeSession('1', 'h', '2026-12-20', 60, 1)],
+    timer: null,
   }
 
   it('keeps what both devices did', () => {
@@ -482,16 +660,102 @@ describe('rebase', () => {
   })
 })
 
+describe('timers in revert and rebase', () => {
+  const timer = makeTimer('t1', 'g1', at(2026, 12, 20, 10))
+  function base(): Library {
+    return {
+      version: 1,
+      games: [makeGame('g1', 'Hades'), makeGame('g2', 'Celeste', { status: 'next' })],
+      sessions: [],
+      timer,
+    }
+  }
+
+  it('brings the timer back and removes the session when a stop is undone', () => {
+    const before = base()
+    const after = reduce(before, { type: 'stopTimer', minutes: 30 }, timer.startedAt + 30 * 60_000, sequenceIds())
+    expect(after.timer).toBeNull()
+    const undone = revert(after, before, after)
+    expect(undone.timer).toEqual(timer)
+    expect(undone.sessions).toEqual([])
+  })
+
+  it('removes the timer when a start is undone', () => {
+    const before: Library = { version: 1, games: [makeGame('g1', 'Hades')], sessions: [], timer: null }
+    const after = reduce(
+      before,
+      { type: 'startTimer', target: { kind: 'existing', game: onlyGame(before) } },
+      1000,
+      () => 't1',
+    )
+    expect(revert(after, before, after).timer).toBeNull()
+  })
+
+  it('restores the first timer and removes its session when a switch is undone', () => {
+    const before = base()
+    const second = before.games[1]
+    if (!second) throw new Error('Expected a second game')
+    const now = timer.startedAt + 45 * 60_000
+    const after = reduce(before, { type: 'startTimer', target: { kind: 'existing', game: second } }, now, () => 't2')
+    expect(after.timer).toEqual(makeTimer('t2', 'g2', now))
+    expect(after.sessions).toHaveLength(1)
+    const undone = revert(after, before, after)
+    expect(undone.timer).toEqual(timer)
+    expect(undone.sessions).toEqual([])
+    expect(undone.games.find(game => game.id === gid('g2'))?.status).toBe('next')
+  })
+
+  it('keeps one session when two devices stop the same timer', () => {
+    const before = base()
+    const mine = reduce(before, { type: 'stopTimer', minutes: null }, timer.startedAt + 30 * 60_000, () => 'unused')
+    const theirs = reduce(before, { type: 'stopTimer', minutes: null }, timer.startedAt + 45 * 60_000, () => 'unused')
+    const merged = rebase(theirs, before, mine)
+    expect(merged.timer).toBeNull()
+    expect(merged.sessions).toHaveLength(1)
+    expect(merged.sessions[0]?.id).toBe(timer.id)
+  })
+
+  it('keeps a timer stopped elsewhere when this device logged something else', () => {
+    const before = base()
+    const mine = reduce(
+      before,
+      {
+        type: 'log',
+        target: { kind: 'existing', game: onlyGame(before) },
+        day: day('2026-12-20'),
+        minutes: 20,
+        progress: null,
+      },
+      timer.startedAt + 10 * 60_000,
+      () => 's-extra',
+    )
+    const theirs = reduce(before, { type: 'stopTimer', minutes: null }, timer.startedAt + 30 * 60_000, () => 'unused')
+    const merged = rebase(theirs, before, mine)
+    expect(merged.timer).toBeNull()
+    expect(merged.sessions.map(session => session.id).sort()).toEqual(['s-extra', timer.id].sort())
+  })
+
+  it('drops a timer whose game is gone', () => {
+    const before = base()
+    const after = reduce(before, { type: 'stopTimer', minutes: 30 }, timer.startedAt + 30 * 60_000, sequenceIds())
+    const current = reduce(after, { type: 'removeGame', id: gid('g1') }, timer.startedAt + 40 * 60_000, sequenceIds())
+    const undone = revert(current, before, after)
+    expect(undone.timer).toBeNull()
+  })
+})
+
 describe('combine', () => {
   const computer: Library = {
     version: 1,
     games: [makeGame('h', 'Hades', { progress: 40 })],
     sessions: [makeSession('1', 'h', '2026-12-20', 60, 1)],
+    timer: null,
   }
   const phone: Library = {
     version: 1,
     games: [makeGame('x', 'hades'), makeGame('t', 'Tunic')],
     sessions: [makeSession('2', 'x', '2026-12-21', 30, 2), makeSession('3', 't', '2026-12-21', 15, 3)],
+    timer: null,
   }
 
   it('keeps a game both have as one, with the time of both', () => {
@@ -502,5 +766,34 @@ describe('combine', () => {
 
   it('changes nothing when the same library is added again', () => {
     expect(combine(computer, computer)).toEqual(computer)
+  })
+
+  it('keeps the larger playedBefore without adding it up, and keeps my timer', () => {
+    const timer = makeTimer('t1', 'h', 5)
+    const mine: Library = {
+      version: 1,
+      games: [makeGame('h', 'Hades', { playedBefore: 60 })],
+      sessions: [],
+      timer,
+    }
+    const other: Library = {
+      version: 1,
+      games: [makeGame('x', 'hades', { playedBefore: 120 })],
+      sessions: [],
+      timer: makeTimer('t2', 'x', 9),
+    }
+    const both = combine(mine, other)
+    expect(both.games).toEqual([makeGame('h', 'Hades', { playedBefore: 120 })])
+    expect(both.timer).toEqual(timer)
+    expect(combine(other, mine).games[0]?.playedBefore).toBe(120)
+  })
+})
+
+describe('a length of nothing', () => {
+  it('becomes unknown, so the library still loads', () => {
+    const library: Library = { ...emptyLibrary, games: [makeGame('g1', 'Hades')] }
+    const next = reduce(library, { type: 'edit', id: gid('g1'), patch: { length: { kind: 'known', minutes: 0, foundFor: null } } }, 0, sequenceIds())
+    expect(onlyGame(next).length).toEqual({ kind: 'auto' })
+    expect(decode(encode(next))).toEqual(next)
   })
 })

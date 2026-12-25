@@ -17,6 +17,11 @@ export function activityHref(): string {
   return '#activity'
 }
 
+/** `#year/<year>` in your own library, `#sample/year/<year>` in the sample. */
+export function yearHref(year: number): string {
+  return `${homeHref() === '#sample' ? '#sample/' : '#'}year/${year}`
+}
+
 export function personHref(id: string): string {
   return `#activity/${encodeURIComponent(id)}`
 }
@@ -63,6 +68,16 @@ const useHash = () => useSyncExternalStore(subscribe, () => shown)
 /** The id of the game whose page is open, or null on the main page. */
 export function useRouteGameId(): string | null {
   return gameIdIn(useHash())
+}
+
+function yearIn(hash: string): number | null {
+  const digits = /^#(?:sample\/)?year\/(\d{4})$/.exec(hash)?.[1]
+  return digits === undefined ? null : Number(digits)
+}
+
+/** The year whose review is open, or null on the main page. */
+export function useRouteYear(): number | null {
+  return yearIn(useHash())
 }
 
 function parseActivityHash(hash: string): ActivityRoute | null {

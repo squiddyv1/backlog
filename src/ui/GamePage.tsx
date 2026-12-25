@@ -1,8 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useArt } from '../art'
 import type { ArtStatus } from '../art'
-import { formatDay, formatMinutes } from '../domain/day'
-import { statsOf } from '../domain/stats'
+import { formatDay, formatMinutes, parseAmount } from '../domain/day'
+import { statsOf, totalMinutes } from '../domain/stats'
+import { elapsedMinutes, isForgotten } from '../domain/timer'
 import { STATUSES, STATUS_LABEL } from '../domain/types'
 import type { Day, Game, Library, Session } from '../domain/types'
 import { homeHref } from '../route'
@@ -11,8 +12,10 @@ import { ArtPicker } from './ArtPicker'
 import { Backdrop } from './Backdrop'
 import { Heatmap } from './Heatmap'
 import { ProgressMeter } from './ProgressMeter'
+import { TimerPanel, useTimerNow } from './TimerStrip'
 import { useToast } from './Toast'
 import { useGameActions } from './useGameActions'
+import { useTimer } from './useTimer'
 
 const SHORT_LIST = 8
 
@@ -42,6 +45,33 @@ function useDraft(value: string, save: (next: string) => void) {
   }
 }
 
+interface AmountFieldProps {
+  id: string
+  label: string
+  hint: string
+  /** 0 shows as an empty field. */
+  minutes: number
+  save: (minutes: number) => void
+}
+
+/** An amount of play that saves like the other fields. Text that can't be read is kept, and nothing is saved. */
+function AmountField({ id, label, hint, minutes, save }: AmountFieldProps) {
+  const [unread, setUnread] = useState(false)
+  const field = useDraft(minutes === 0 ? '' : formatMinutes(minutes), (text) => {
+    const next = parseAmount(text)
+    setUnread(next === null)
+    if (next !== null && next !== minutes) save(next)
+  })
+  const problem = unread && parseAmount(field.value) === null
+  return (
+    <div className="field">
+      <label htmlFor={id}>{label}</label>
+      <input id={id} className="input" autoComplete="off" aria-invalid={problem} aria-describedby={`${id}-hint`} {...field} />
+      <p className={problem ? 'field-problem' : 'field-hint'} id={`${id}-hint`}>{problem ? 'Write it like 200h or 12h 30m.' : hint}</p>
+    </div>
+  )
+}
+
 interface GamePageProps {
   game: Game
   library: Library
@@ -52,10 +82,15 @@ export function GamePage({ game, library, today }: GamePageProps) {
   const toast = useToast()
   const artStatus = useArt(game)
   const { setStatus, setProgress, logMinutes, takeOffMinutes } = useGameActions(game, today)
+  const { startTimer, stopTimer } = useTimer(today)
   const [shownProgress, setShownProgress] = useState(game.progress)
   const [pickingArt, setPickingArt] = useState(false)
   const [allSessions, setAllSessions] = useState(false)
   const heading = useRef<HTMLHeadingElement>(null)
+  const timer = library.timer?.gameId === game.id ? library.timer : null
+  const now = useTimerNow(timer)
+  const forgotten = timer !== null && isForgotten(timer, now)
+  const elapsed = timer === null ? 0 : elapsedMinutes(timer, now)
 
   const title = useDraft(game.title, (next) => dispatch({ type: 'edit', id: game.id, patch: { title: next } }))
   const platform = useDraft(game.platform, (next) => dispatch({ type: 'edit', id: game.id, patch: { platform: next.trim() } }))
@@ -90,7 +125,8 @@ export function GamePage({ game, library, today }: GamePageProps) {
   }
 
   const stats = statsOf(library).byGame.get(game.id)
-  const total = stats?.minutes ?? 0
+  const total = totalMinutes(game, stats)
+  const logged = stats?.minutes ?? 0
   const last = stats?.last
   const facts = [
     game.platform,
@@ -117,8 +153,17 @@ export function GamePage({ game, library, today }: GamePageProps) {
             <button type="button" className="button primary" onClick={() => logMinutes(30)}>+30m</button>
             <button type="button" className="button primary" onClick={() => logMinutes(60)}>+1h</button>
             <button type="button" className="button primary" onClick={() => logMinutes(120)}>+2h</button>
-            <button type="button" className="button solid" disabled={total === 0} onClick={() => takeOffMinutes(30)}>−30m</button>
+            <button type="button" className="button solid" disabled={logged === 0} onClick={() => takeOffMinutes(30)}>−30m</button>
+            {timer === null && (
+              <button type="button" className="button solid" onClick={() => startTimer({ kind: 'existing', game })}>Start timer</button>
+            )}
+            {timer !== null && !forgotten && (
+              <button type="button" className="button solid" onClick={() => stopTimer(null)}>
+                Stop timer, {elapsed < 1 ? 'just started' : formatMinutes(elapsed)}
+              </button>
+            )}
           </div>
+          {timer !== null && forgotten && <TimerPanel timer={timer} game={game} today={today} />}
           {ART_NOTE[artStatus] !== '' && <p className="art-note">{ART_NOTE[artStatus]}</p>}
         </div>
 
@@ -195,6 +240,20 @@ export function GamePage({ game, library, today }: GamePageProps) {
                 {platforms.map((item) => <option key={item} value={item} />)}
               </datalist>
             </div>
+            <AmountField
+              id="game-played-before"
+              label="Played before Backlog"
+              hint="Counts in the total, not on a day."
+              minutes={game.playedBefore}
+              save={(playedBefore) => dispatch({ type: 'edit', id: game.id, patch: { playedBefore } })}
+            />
+            <AmountField
+              id="game-length"
+              label="Length"
+              hint="Used to pick a game that fits your time. Looked up by itself for games on Steam."
+              minutes={game.length.kind === 'known' ? game.length.minutes : 0}
+              save={(minutes) => dispatch({ type: 'edit', id: game.id, patch: { length: { kind: 'known', minutes, foundFor: null } } })}
+            />
             <button type="button" className="button danger" onClick={removeGame}>Remove game</button>
           </div>
         </div>

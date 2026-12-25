@@ -8,6 +8,10 @@ interface Blueprint {
   progress: number
   note: string
   addedDaysAgo: number
+  beatenDaysAgo?: number
+  playedBefore?: number
+  /** Hours. Filled in, so the sample can pick by length at once. */
+  length?: number
 }
 
 interface GameRecord {
@@ -49,6 +53,7 @@ const BLUEPRINTS: Blueprint[] = [
     progress: 72,
     note: 'Summer of year two, saving for a coop.',
     addedDaysAgo: 420,
+    playedBefore: 38 * 60,
   },
   {
     title: 'Hollow Knight',
@@ -57,6 +62,7 @@ const BLUEPRINTS: Blueprint[] = [
     progress: 0,
     note: 'Queued after Hades.',
     addedDaysAgo: 18,
+    length: 27,
   },
   {
     title: "Baldur's Gate 3",
@@ -65,6 +71,7 @@ const BLUEPRINTS: Blueprint[] = [
     progress: 0,
     note: 'Waiting for a free weekend.',
     addedDaysAgo: 11,
+    length: 70,
   },
   {
     title: 'The Legend of Zelda: Breath of the Wild',
@@ -73,6 +80,7 @@ const BLUEPRINTS: Blueprint[] = [
     progress: 100,
     note: 'All four Divine Beasts and 78 shrines.',
     addedDaysAgo: 520,
+    beatenDaysAgo: 290,
   },
   {
     title: 'Portal 2',
@@ -81,6 +89,7 @@ const BLUEPRINTS: Blueprint[] = [
     progress: 100,
     note: 'Finished the co-op campaign too.',
     addedDaysAgo: 450,
+    beatenDaysAgo: 164,
   },
   {
     title: 'Disco Elysium',
@@ -89,6 +98,7 @@ const BLUEPRINTS: Blueprint[] = [
     progress: 100,
     note: 'The final dream sequence stuck with me.',
     addedDaysAgo: 360,
+    beatenDaysAgo: 47,
   },
   {
     title: 'Dark Souls III',
@@ -105,6 +115,33 @@ const BLUEPRINTS: Blueprint[] = [
     progress: 15,
     note: 'Left at the Bloody Baron.',
     addedDaysAgo: 260,
+  },
+  {
+    title: 'A Short Hike',
+    platform: 'Switch',
+    status: 'next',
+    progress: 0,
+    note: 'For a slow evening.',
+    addedDaysAgo: 96,
+    length: 2,
+  },
+  {
+    title: 'Firewatch',
+    platform: 'PC',
+    status: 'next',
+    progress: 0,
+    note: 'Got it in the summer sale.',
+    addedDaysAgo: 171,
+    length: 4,
+  },
+  {
+    title: 'Outer Wilds',
+    platform: 'PC',
+    status: 'next',
+    progress: 0,
+    note: 'Go in blind, everyone says.',
+    addedDaysAgo: 240,
+    length: 15,
   },
 ]
 
@@ -182,7 +219,9 @@ export function sampleLibrary(today: Day): Library {
       note: blueprint.note,
       art: { kind: 'auto' },
       addedAt: baseEpoch - blueprint.addedDaysAgo * DAY_MS,
-      beatenAt: null,
+      beatenAt: blueprint.beatenDaysAgo === undefined ? null : baseEpoch - blueprint.beatenDaysAgo * DAY_MS,
+      playedBefore: blueprint.playedBefore ?? 0,
+      length: blueprint.length === undefined ? { kind: 'auto' } : { kind: 'known', minutes: blueprint.length * 60, foundFor: blueprint.title },
     }
     games.push(game)
     records.push({ game, addedDaysAgo: blueprint.addedDaysAgo })
@@ -244,5 +283,5 @@ export function sampleLibrary(today: Day): Library {
     }
   }
 
-  return { version: 1, games, sessions }
+  return { version: 1, games, sessions, timer: null }
 }

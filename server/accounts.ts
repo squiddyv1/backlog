@@ -53,7 +53,7 @@ export const SESSION_MS = 90 * 24 * 60 * 60 * 1000
 const MAX_TRIES = 5
 const WAIT_MS = 30_000
 const MAX_WATCHED_NAMES = 1000
-const EMPTY_LIBRARY: Library = { version: 1, games: [], sessions: [] }
+const EMPTY_LIBRARY: Library = { version: 1, games: [], sessions: [], timer: null }
 
 // A real scrypt output for a fixed salt, used to spend the same time on unknown names.
 const DUMMY_SALT = Buffer.from('eecf37101fc67f151e7a07bac74b2815', 'hex')

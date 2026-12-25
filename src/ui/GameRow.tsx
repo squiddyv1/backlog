@@ -1,6 +1,7 @@
 import { memo, useEffect, useState } from 'react'
 import { recentDays } from '../domain/activity'
 import { formatDay, formatMinutes } from '../domain/day'
+import { totalMinutes } from '../domain/stats'
 import type { GameStats } from '../domain/stats'
 import type { Day, Game } from '../domain/types'
 import { gameHref } from '../route'
@@ -29,7 +30,8 @@ export const GameRow = memo(function GameRow({ game, stats, today, highlighted, 
 
   const note = [game.platform.trim(), game.note.trim()].filter((part) => part !== '').join(' · ')
   const recent = game.status === 'playing' ? recentDays(stats?.byDay ?? new Map(), today, 28) : []
-  const totalMinutes = stats?.minutes ?? 0
+  const total = totalMinutes(game, stats)
+  const logged = stats?.minutes ?? 0
   const last = stats?.last
   const className = `game game-${game.status}${game.art.kind === 'image' ? ' has-art' : ''}${highlighted ? ' is-picked' : ''}`
 
@@ -74,11 +76,11 @@ export const GameRow = memo(function GameRow({ game, stats, today, highlighted, 
             <span className="game-percent">{shownProgress}%</span>
           </div>
           <div className="game-played">
-            <strong>{formatMinutes(totalMinutes)}</strong>
+            <strong>{formatMinutes(total)}</strong>
             <span>{last ? formatDay(last, today) : ''}</span>
           </div>
           <div className="game-actions">
-            <button type="button" className="button plain" disabled={totalMinutes === 0} onClick={() => takeOffMinutes(30)}>
+            <button type="button" className="button plain" disabled={logged === 0} onClick={() => takeOffMinutes(30)}>
               −30m
             </button>
             <button type="button" className="button" onClick={() => logMinutes(30)}>
@@ -103,7 +105,7 @@ export const GameRow = memo(function GameRow({ game, stats, today, highlighted, 
             <span className="game-percent">{game.progress}%</span>
           </div>
           <div className="game-played">
-            <strong>{formatMinutes(totalMinutes)}</strong>
+            <strong>{formatMinutes(total)}</strong>
             <span>{last ? formatDay(last, today) : ''}</span>
           </div>
         </>

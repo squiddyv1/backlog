@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { isShape, isStorePicture, SHAPES } from '../src/domain/pictures.ts'
 import { findArt } from './art.ts'
 import { packAnswer } from './files.ts'
+import { findLength } from './length.ts'
 import { openMemory } from './memory.ts'
 import { findNames } from './names.ts'
 import { openPictures } from './pictures.ts'
@@ -35,6 +36,7 @@ export function openLookups(folder: string): Lookups {
       }
       return found
     })],
+    ['/api/length', memory.remember('length', (title) => findLength(title))],
   ])
 
   function sendJson(request: IncomingMessage, response: ServerResponse, status: number, text: string): void {

@@ -37,7 +37,9 @@ function nameParts(page: 'old-page' | 'new-page', gameId: string | null): void {
   const text = root?.querySelector<HTMLElement>(':scope > .app')
   if (!root || !text) return
   text.style.viewTransitionName = page
-  const title = gameId === null ? null : root.querySelector<HTMLElement>(`.hero h1, [data-game-id="${CSS.escape(gameId)}"] .game-title`)
+  // The large title of a year page is no game's title.
+  const isYear = root.classList.contains('year-page')
+  const title = gameId === null || isYear ? null : root.querySelector<HTMLElement>(`.hero h1, [data-game-id="${CSS.escape(gameId)}"] .game-title`)
   if (!title) return
   const { top, bottom } = title.getBoundingClientRect()
   if (bottom > 0 && top < window.innerHeight && oneLine(title)) title.style.viewTransitionName = 'game-title'

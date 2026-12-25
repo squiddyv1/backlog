@@ -1,7 +1,12 @@
 import type { Day } from './types'
 
-const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+export const WEEKDAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
+export const MONTH_NAMES = [
+  'January', 'February', 'March', 'April', 'May', 'June',
+  'July', 'August', 'September', 'October', 'November', 'December',
+]
+export const WEEKDAYS = WEEKDAY_NAMES.map(name => name.slice(0, 3))
+export const MONTHS = MONTH_NAMES.map(name => name.slice(0, 3))
 
 function pad(value: number, length: number): string {
   return String(value).padStart(length, '0')
@@ -73,4 +78,18 @@ export function formatMinutes(min: number): string {
   const minutes = min % 60
   if (hours === 0) return `${minutes}m`
   return minutes === 0 ? `${hours}h` : `${hours}h ${minutes}m`
+}
+
+/** A hundred thousand hours. More is a typing mistake. */
+const MOST_MINUTES = 100_000 * 60
+
+/** Reads an amount of play from a field: `200`, `200h`, `1.5h`, `12h 30m` or `45m`. A bare number is hours, and nothing is 0. */
+export function parseAmount(text: string): number | null {
+  const clean = text.trim().toLowerCase().replace(/,(?=\d{3})/g, '')
+  if (clean === '') return 0
+  const hours = /^(\d+(?:\.\d+)?)\s*(?:h|hours?|hrs?)?$/.exec(clean)
+  const both = /^(?:(\d+(?:\.\d+)?)\s*(?:h|hours?|hrs?)\s*)?(\d+)\s*(?:m|mins?|minutes?)?$/.exec(clean)
+  if (hours === null && both === null) return null
+  const minutes = Math.round(Number(hours?.[1] ?? both?.[1] ?? 0) * 60 + (hours === null ? Number(both?.[2] ?? 0) : 0))
+  return minutes <= MOST_MINUTES ? minutes : null
 }

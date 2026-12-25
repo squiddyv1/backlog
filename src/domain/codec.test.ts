@@ -30,6 +30,8 @@ const validLibrary: Library = {
       art: { kind: 'auto' },
       addedAt: 1000,
       beatenAt: null,
+      playedBefore: 0,
+      length: { kind: 'auto' },
     },
   ],
   sessions: [
@@ -41,6 +43,7 @@ const validLibrary: Library = {
       loggedAt: 2000,
     },
   ],
+  timer: null,
 }
 
 type Loose = Record<string, unknown>
@@ -56,6 +59,8 @@ function looseGame(overrides: Loose = {}): Loose {
     art: { kind: 'auto' },
     addedAt: 1000,
     beatenAt: null,
+    playedBefore: 0,
+    length: { kind: 'auto' },
     ...overrides,
   }
 }
@@ -71,8 +76,9 @@ function looseSession(overrides: Loose = {}): Loose {
   }
 }
 
-function rawLibrary(games: unknown[], sessions: unknown[], version: unknown = 1): string {
-  return JSON.stringify({ version, games, sessions })
+function rawLibrary(games: unknown[], sessions: unknown[], version: unknown = 1, timer?: unknown): string {
+  const library = timer === undefined ? { version, games, sessions } : { version, games, sessions, timer }
+  return JSON.stringify(library)
 }
 
 function without(value: Loose, key: string): Loose {
@@ -147,6 +153,14 @@ describe('decode', () => {
     ['session loggedAt infinite', rawLibrary([looseGame()], [looseSession()]).replace('"loggedAt":2000', '"loggedAt":1e999')],
     ['session missing field', rawLibrary([looseGame()], [noFieldSession])],
     ['one bad session loses nothing', rawLibrary([looseGame()], [looseSession(), looseSession({ id: 's2', minutes: 0 })])],
+    ['timer is not an object', rawLibrary([looseGame()], [], 1, 5)],
+    ['timer game is unknown', rawLibrary([looseGame()], [], 1, { id: 't1', gameId: 'g2', startedAt: 1000 })],
+    ['timer startedAt negative', rawLibrary([looseGame()], [], 1, { id: 't1', gameId: 'g1', startedAt: -1 })],
+    ['timer startedAt wrong type', rawLibrary([looseGame()], [], 1, { id: 't1', gameId: 'g1', startedAt: 'now' })],
+    ['game playedBefore negative', rawLibrary([looseGame({ playedBefore: -1 })], [])],
+    ['game playedBefore fractional', rawLibrary([looseGame({ playedBefore: 1.5 })], [])],
+    ['game length zero minutes', rawLibrary([looseGame({ length: { kind: 'known', minutes: 0, foundFor: null } })], [])],
+    ['game length wrong kind', rawLibrary([looseGame({ length: { kind: 'minutes', minutes: 60, foundFor: null } })], [])],
   ]
 
   it('rejects every kind of bad field', () => {
@@ -184,6 +198,31 @@ describe('decode', () => {
     for (const bad of ['now', -1, 1.5, {}, true]) {
       expect(decode(rawLibrary([looseGame({ beatenAt: bad })], []))).toBeNull()
     }
+  })
+
+  it('loads older libraries without timer, playedBefore and length', () => {
+    const oldGame = without(without(looseGame(), 'playedBefore'), 'length')
+    const old = decode(rawLibrary([oldGame], []))
+    expect(old?.timer).toBeNull()
+    expect(old?.games[0]?.playedBefore).toBe(0)
+    expect(old?.games[0]?.length).toEqual({ kind: 'auto' })
+  })
+
+  it('round-trips playedBefore, length and timer', () => {
+    const [game] = validLibrary.games
+    if (!game) throw new Error('Expected a game')
+    const library: Library = {
+      ...validLibrary,
+      games: [
+        {
+          ...game,
+          playedBefore: 120,
+          length: { kind: 'known', minutes: 600, foundFor: 'Hades' },
+        },
+      ],
+      timer: { id: sid('t1'), gameId: gid('g1'), startedAt: 3000 },
+    }
+    expect(decode(encode(library))).toEqual(library)
   })
 })
 

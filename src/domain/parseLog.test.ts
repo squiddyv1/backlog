@@ -20,6 +20,8 @@ function game(id: string, title: string, status: Status = 'playing'): Game {
     art: { kind: 'auto' },
     addedAt: 0,
     beatenAt: null,
+    playedBefore: 0,
+    length: { kind: 'auto' },
   }
 }
 
@@ -27,12 +29,24 @@ const today = day('2026-12-22')
 
 describe('parseLine', () => {
   it('reads Bridge Constructor as a title', () => {
-    expect(parseLine('Bridge Constructor 1h', [], today)).toEqual({ title: 'Bridge Constructor', day: null, minutes: 60, progress: null })
+    expect(parseLine('Bridge Constructor 1h', [], today)).toEqual({
+      title: 'Bridge Constructor',
+      day: null,
+      minutes: 60,
+      progress: null,
+      command: null,
+    })
     expect(parseLine('Constructor 5', [], today).title).toBe('Constructor 5')
   })
 
   it('never reads a picked name as a day or a time', () => {
-    expect(parseLine('Yesterday 1h', [], today, 'Yesterday')).toEqual({ title: 'Yesterday', day: null, minutes: 60, progress: null })
+    expect(parseLine('Yesterday 1h', [], today, 'Yesterday')).toEqual({
+      title: 'Yesterday',
+      day: null,
+      minutes: 60,
+      progress: null,
+      command: null,
+    })
   })
 
   it('parses a line with a title containing digits and a tail', () => {
@@ -42,6 +56,7 @@ describe('parseLine', () => {
       day: day('2026-12-21'),
       minutes: 90,
       progress: null,
+      command: null,
     })
   })
 
@@ -52,12 +67,14 @@ describe('parseLine', () => {
       day: null,
       minutes: 45,
       progress: null,
+      command: null,
     })
     expect(parseLine('Persona 5', games, today)).toEqual({
       title: 'Persona 5',
       day: null,
       minutes: null,
       progress: null,
+      command: null,
     })
   })
 
@@ -76,6 +93,7 @@ describe('parseLine', () => {
         day: day('2026-12-21'),
         minutes: 90,
         progress: 60,
+        command: null,
       })
     }
   })
@@ -86,6 +104,7 @@ describe('parseLine', () => {
       day: null,
       minutes: 90,
       progress: null,
+      command: null,
     })
   })
 
@@ -115,12 +134,14 @@ describe('parseLine', () => {
       day: null,
       minutes: null,
       progress: null,
+      command: null,
     })
     expect(parseLine('Hades 25h', [], today)).toEqual({
       title: 'Hades 25h',
       day: null,
       minutes: null,
       progress: null,
+      command: null,
     })
     expect(parseLine('Hades 24h', [], today).minutes).toBe(1440)
     expect(parseLine('Hades 1m', [], today).minutes).toBe(1)
@@ -133,18 +154,21 @@ describe('parseLine', () => {
       day: null,
       minutes: null,
       progress: null,
+      command: null,
     })
     expect(parseLine('Black Friday 1h', games, today)).toEqual({
       title: 'Black Friday',
       day: null,
       minutes: 60,
       progress: null,
+      command: null,
     })
     expect(parseLine('Black Friday', [], day('2026-12-22'))).toEqual({
       title: 'Black Friday',
       day: null,
       minutes: null,
       progress: null,
+      command: null,
     })
   })
 
@@ -154,6 +178,7 @@ describe('parseLine', () => {
       day: null,
       minutes: null,
       progress: null,
+      command: null,
     })
     expect(parseLine('Hades 2027-01-01', [], today).day).toBeNull()
     expect(parseLine('Hades 2026-12-22', [], today)).toEqual({
@@ -161,6 +186,7 @@ describe('parseLine', () => {
       day: today,
       minutes: null,
       progress: null,
+      command: null,
     })
   })
 
@@ -172,6 +198,7 @@ describe('parseLine', () => {
       day: null,
       minutes: null,
       progress: null,
+      command: null,
     })
   })
 
@@ -193,6 +220,184 @@ describe('parseLine', () => {
     const parsed = parseLine('Hades 1h 2h', [], today)
     expect(parsed.minutes).toBe(120)
     expect(parsed.title).toBe('Hades 1h')
+  })
+})
+
+describe('start and stop commands', () => {
+  const hades = game('g1', 'Hades')
+
+  it('reads hades start and start hades as start commands', () => {
+    expect(parseLine('hades start', [], today)).toEqual({
+      title: 'hades',
+      day: null,
+      minutes: null,
+      progress: null,
+      command: 'start',
+    })
+    expect(parseLine('start hades', [], today)).toEqual({
+      title: 'hades',
+      day: null,
+      minutes: null,
+      progress: null,
+      command: 'start',
+    })
+  })
+
+  it('ignores case and keeps suggestions working from either side', () => {
+    expect(parseLine('HADES START', [hades], today)).toMatchObject({ title: 'HADES', command: 'start' })
+    expect(parseLine('Start Hades', [hades], today)).toMatchObject({ title: 'Hades', command: 'start' })
+  })
+
+  it('keeps a start command from a time, progress, day or missing title', () => {
+    expect(parseLine('Cold Start 1h', [], today)).toEqual({
+      title: 'Cold Start',
+      day: null,
+      minutes: 60,
+      progress: null,
+      command: null,
+    })
+    expect(parseLine('start hades 1h', [], today)).toEqual({
+      title: 'start hades',
+      day: null,
+      minutes: 60,
+      progress: null,
+      command: null,
+    })
+    expect(parseLine('start hades 60%', [], today)).toMatchObject({ command: null, progress: 60 })
+    expect(parseLine('start hades yesterday', [], today)).toMatchObject({
+      command: null,
+      day: '2026-12-21',
+    })
+    expect(parseLine('start', [], today)).toEqual({
+      title: 'start',
+      day: null,
+      minutes: null,
+      progress: null,
+      command: null,
+    })
+  })
+
+  it('lets an existing title shaped like a command win', () => {
+    const games = [game('g1', 'Start Again'), game('g2', 'Hades start')]
+    expect(parseLine('Start Again', games, today)).toEqual({
+      title: 'Start Again',
+      day: null,
+      minutes: null,
+      progress: null,
+      command: null,
+    })
+    expect(parseLine('Start Again 1h', games, today)).toEqual({
+      title: 'Start Again',
+      day: null,
+      minutes: 60,
+      progress: null,
+      command: null,
+    })
+    expect(parseLine('Hades start', games, today)).toEqual({
+      title: 'Hades start',
+      day: null,
+      minutes: null,
+      progress: null,
+      command: null,
+    })
+    expect(parseLine('Start Again', [], today, 'Start Again')).toEqual({
+      title: 'Start Again',
+      day: null,
+      minutes: null,
+      progress: null,
+      command: null,
+    })
+  })
+
+  it('reads stop only while a timer runs', () => {
+    expect(parseLine('stop', [], today)).toEqual({
+      title: 'stop',
+      day: null,
+      minutes: null,
+      progress: null,
+      command: null,
+    })
+    expect(parseLine('stop 1h 30m', [], today)).toEqual({
+      title: 'stop',
+      day: null,
+      minutes: 90,
+      progress: null,
+      command: null,
+    })
+    expect(parseLine('stop', [], today, null, hades)).toEqual({
+      title: '',
+      day: null,
+      minutes: null,
+      progress: null,
+      command: 'stop',
+    })
+    expect(parseLine('stop 1h 30m', [], today, null, hades)).toEqual({
+      title: '',
+      day: null,
+      minutes: 90,
+      progress: null,
+      command: 'stop',
+    })
+  })
+
+  it('reads hades stop and hades stop 45m when hades matches the running game', () => {
+    expect(parseLine('hades stop', [hades], today, null, hades)).toEqual({
+      title: 'hades',
+      day: null,
+      minutes: null,
+      progress: null,
+      command: 'stop',
+    })
+    expect(parseLine('Hades stop 45m', [hades], today, null, hades)).toEqual({
+      title: 'Hades',
+      day: null,
+      minutes: 45,
+      progress: null,
+      command: 'stop',
+    })
+    expect(parseLine('celeste stop', [], today, null, hades)).toEqual({
+      title: 'celeste stop',
+      day: null,
+      minutes: null,
+      progress: null,
+      command: null,
+    })
+    expect(parseLine('hades stop', [hades], today)).toEqual({
+      title: 'hades stop',
+      day: null,
+      minutes: null,
+      progress: null,
+      command: null,
+    })
+  })
+
+  it('lets an existing title or other extra tokens block a stop command', () => {
+    const games = [game('g1', 'Hades'), game('g2', 'Hades Stop'), game('g3', 'stop')]
+    expect(parseLine('Hades Stop', games, today, null, hades)).toEqual({
+      title: 'Hades Stop',
+      day: null,
+      minutes: null,
+      progress: null,
+      command: null,
+    })
+    expect(parseLine('stop', games, today, null, hades)).toEqual({
+      title: 'stop',
+      day: null,
+      minutes: null,
+      progress: null,
+      command: null,
+    })
+    expect(parseLine('stop 60%', [], today, null, hades)).toEqual({
+      title: 'stop',
+      day: null,
+      minutes: null,
+      progress: 60,
+      command: null,
+    })
+    expect(parseLine('hades stop yesterday', [], today, null, hades)).toMatchObject({
+      command: null,
+      day: '2026-12-21',
+    })
   })
 })
 
@@ -237,7 +442,13 @@ describe('matchGames', () => {
 })
 
 describe('toIntent', () => {
-  const line: ParsedLine = { title: 'Hades', day: null, minutes: null, progress: null }
+  const line: ParsedLine = {
+    title: 'Hades',
+    day: null,
+    minutes: null,
+    progress: null,
+    command: null,
+  }
   const target: Target = { kind: 'existing', game: game('g1', 'Hades') }
 
   it('is empty without a target', () => {
@@ -266,6 +477,19 @@ describe('toIntent', () => {
     expect(toIntent({ ...line, title: 'Celeste' }, { kind: 'new', title: 'Celeste' }, today)).toEqual({
       kind: 'add',
       title: 'Celeste',
+    })
+  })
+
+  it('turns start and stop commands into their own intents', () => {
+    expect(toIntent({ ...line, command: 'start' }, target, today)).toEqual({ kind: 'start', target })
+    expect(toIntent({ ...line, command: 'start' }, null, today)).toEqual({ kind: 'empty' })
+    expect(toIntent({ ...line, command: 'stop', minutes: null }, null, today)).toEqual({
+      kind: 'stop',
+      minutes: null,
+    })
+    expect(toIntent({ ...line, command: 'stop', minutes: 90 }, target, today)).toEqual({
+      kind: 'stop',
+      minutes: 90,
     })
   })
 })

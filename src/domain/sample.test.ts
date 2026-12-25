@@ -25,9 +25,9 @@ describe('sampleLibrary', () => {
     expect(decode(encode(library))).toEqual(library)
   })
 
-  it('has about 11 real games across all four statuses', () => {
+  it('has 14 real games across all four statuses', () => {
     const library = sampleLibrary(today)
-    expect(library.games).toHaveLength(11)
+    expect(library.games).toHaveLength(14)
     expect(new Set(library.games.map(game => game.status))).toEqual(new Set(STATUSES))
     for (const game of library.games) {
       expect(game.title.trim().length).toBeGreaterThan(0)
@@ -55,6 +55,19 @@ describe('sampleLibrary', () => {
     const played = new Set(library.sessions.map(session => session.gameId))
     for (const game of library.games) {
       if (game.status !== 'next') expect(played.has(game.id)).toBe(true)
+    }
+  })
+
+  it('has beaten games, playedBefore and up-next games with known lengths', () => {
+    const library = sampleLibrary(today)
+    const beaten = library.games.filter(game => game.status === 'beaten')
+    expect(beaten.length).toBeGreaterThanOrEqual(2)
+    expect(library.games.some(game => game.playedBefore > 0)).toBe(true)
+    const next = library.games.filter(game => game.status === 'next')
+    expect(next.length).toBeGreaterThan(0)
+    for (const game of next) {
+      expect(game.length.kind).toBe('known')
+      if (game.length.kind === 'known') expect(game.length.minutes).toBeGreaterThan(0)
     }
   })
 })

@@ -31,10 +31,10 @@ export function publicLibrary(library: Library): Library
 ```
 
 - `played` groups one day. Its games are sorted by minutes. `at` is the newest `loggedAt` of that day.
-- `beaten` carries the total minutes of the game. `added` groups games added within the same hour and leaves out games that were played on the day they were added. `minutes` is 0 there.
+- `beaten` carries the total minutes of the game, with what was played before the first session. `added` groups games added within the same hour and leaves out games that were played on the day they were added. `minutes` is 0 there.
 - Only the last 30 days count. `weekMinutes` covers today and the 6 days before. `latest` is the game of the newest session, with the minutes of that day.
 - Items are sorted by day, then `at`, newest first. The server sends at most 60.
-- `publicLibrary` empties every `note`.
+- `publicLibrary` empties every `note` and leaves out the timer.
 
 ## Requests
 

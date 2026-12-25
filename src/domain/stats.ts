@@ -1,4 +1,4 @@
-import type { Day, GameId, Library, Session } from './types.ts'
+import type { Day, Game, GameId, Library, Session } from './types.ts'
 
 export interface GameStats {
   minutes: number
@@ -11,6 +11,9 @@ export interface Stats {
   byGame: Map<GameId, GameStats>
   byDay: Map<Day, Session[]>
 }
+
+/** All the time in a game, with what was played before the first session here. */
+export const totalMinutes = (game: Game, stats: GameStats | undefined): number => (stats?.minutes ?? 0) + game.playedBefore
 
 const known = new WeakMap<Session[], Stats>()
 let latest: Stats | null = null

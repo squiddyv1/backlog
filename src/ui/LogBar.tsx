@@ -8,6 +8,7 @@ import type { Day, Game, Library, Target } from '../domain/types'
 import { useNames } from '../names'
 import { dispatch } from '../store'
 import { useToast } from './Toast'
+import { useTimer } from './useTimer'
 
 export interface LogBarHandle {
   startLine: (line: string) => void
@@ -32,6 +33,7 @@ const TAP_MINUTES = ['15m', '30m', '1h', '2h']
 
 export function LogBar({ library, today, ref, onOpenGame }: LogBarProps) {
   const toast = useToast()
+  const { startTimer, stopTimer } = useTimer(today)
   const [text, setText] = useState('')
   // Kept by title and key, not by position, because names arrive while the list is open.
   const [choice, setChoice] = useState<{ title: string; key: string } | null>(null)
@@ -39,6 +41,8 @@ export function LogBar({ library, today, ref, onOpenGame }: LogBarProps) {
   const [listOpen, setListOpen] = useState(true)
   const inputRef = useRef<HTMLInputElement>(null)
   const formRef = useRef<HTMLFormElement>(null)
+  const timer = library.timer
+  const running = timer === null ? null : library.games.find((game) => game.id === timer.gameId) ?? null
 
   // Focus moves in the same event as the text, so a fast key press is never dropped.
   function placeText(line: string, caret: 'start' | 'end') {
@@ -50,12 +54,12 @@ export function LogBar({ library, today, ref, onOpenGame }: LogBarProps) {
     input.setSelectionRange(position, position)
   }
 
-  const parsed = parseLine(text, library.games, today, picked)
+  const parsed = parseLine(text, library.games, today, picked, running)
   const cleanTitle = parsed.title.trim()
   const matches = cleanTitle === '' ? [] : matchGames(parsed.title, library.games)
   const exactMatch = matches.find((game) => sameTitle(game.title, cleanTitle)) ?? null
   const settled = exactMatch !== null || cleanTitle === picked
-  const { match, names } = useNames(settled ? '' : cleanTitle)
+  const { match, names } = useNames(parsed.command === 'stop' || settled ? '' : cleanTitle)
 
   const options: Option[] = matches.slice(0, 5).map((game) => ({ kind: 'game', key: game.id, game }))
   const exactName = names.find((name) => sameTitle(name, cleanTitle))
@@ -69,7 +73,7 @@ export function LogBar({ library, today, ref, onOpenGame }: LogBarProps) {
   }
   if (cleanTitle !== '' && exactMatch === null && exactName === undefined) options.push(typedOption)
 
-  const showList = listOpen && cleanTitle !== '' && options.length > 0
+  const showList = listOpen && cleanTitle !== '' && options.length > 0 && parsed.command !== 'stop'
 
   function defaultIndex(): number {
     if (matches.length > 0) return 0
@@ -89,7 +93,11 @@ export function LogBar({ library, today, ref, onOpenGame }: LogBarProps) {
   const intent = toIntent(parsed, target, today)
 
   let buttonLabel = 'Log'
-  if (intent.kind === 'log') {
+  if (intent.kind === 'start') {
+    buttonLabel = 'Start timer'
+  } else if (intent.kind === 'stop') {
+    buttonLabel = intent.minutes != null ? `Log ${formatMinutes(intent.minutes)}` : 'Stop timer'
+  } else if (intent.kind === 'log') {
     if (intent.minutes != null) {
       buttonLabel = `Log ${formatMinutes(intent.minutes)}`
     } else if (intent.progress != null) {
@@ -102,21 +110,26 @@ export function LogBar({ library, today, ref, onOpenGame }: LogBarProps) {
   }
 
   const chips: { label: string }[] = []
-  if (target?.kind === 'existing') {
-    chips.push({ label: target.game.title })
-  } else if (target?.kind === 'new') {
-    chips.push({ label: `${target.title} (new)` })
-  }
-  if (parsed.minutes != null) {
-    chips.push({ label: formatMinutes(parsed.minutes) })
-  }
-  if (parsed.progress != null) {
-    chips.push({ label: `${parsed.progress}%` })
-  }
-  if (parsed.day != null) {
-    chips.push({ label: formatDay(parsed.day, today) })
-  } else if (intent.kind === 'log') {
-    chips.push({ label: formatDay(intent.day, today) })
+  if (intent.kind === 'stop') {
+    if (running !== null) chips.push({ label: running.title })
+    if (parsed.minutes != null) chips.push({ label: formatMinutes(parsed.minutes) })
+  } else {
+    if (target?.kind === 'existing') {
+      chips.push({ label: target.game.title })
+    } else if (target?.kind === 'new') {
+      chips.push({ label: `${target.title} (new)` })
+    }
+    if (parsed.minutes != null) {
+      chips.push({ label: formatMinutes(parsed.minutes) })
+    }
+    if (parsed.progress != null) {
+      chips.push({ label: `${parsed.progress}%` })
+    }
+    if (parsed.day != null) {
+      chips.push({ label: formatDay(parsed.day, today) })
+    } else if (intent.kind === 'log') {
+      chips.push({ label: formatDay(intent.day, today) })
+    }
   }
 
   useEffect(() => {
@@ -207,21 +220,35 @@ export function LogBar({ library, today, ref, onOpenGame }: LogBarProps) {
     }
     const title = option.kind === 'game' ? option.game.title : option.title
     const index = text.toLowerCase().indexOf(cleanTitle.toLowerCase())
+    const prefix = index >= 0 ? text.slice(0, index) : ''
     const suffix = index >= 0 ? text.slice(index + cleanTitle.length) : ''
     if (option.kind === 'name') {
       setPicked(title)
       setChoice({ title, key: 'typed' })
     }
-    placeText(`${title}${suffix}`, 'end')
+    placeText(`${prefix}${title}${suffix}`, 'end')
   }
 
   function addTap(amount: string) {
     placeText(`${text.trimEnd()} ${amount}`, 'end')
   }
 
+  function startTimerNow() {
+    if (target === null) return
+    if (startTimer(target)) resetBar()
+  }
+
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (intent.kind === 'empty') return
+    if (intent.kind === 'start') {
+      if (startTimer(intent.target)) resetBar()
+      return
+    }
+    if (intent.kind === 'stop') {
+      if (stopTimer(intent.minutes)) resetBar()
+      return
+    }
     if (intent.kind === 'open') {
       onOpenGame(intent.game)
       resetBar()
@@ -266,9 +293,9 @@ export function LogBar({ library, today, ref, onOpenGame }: LogBarProps) {
     resetBar()
   }
 
-  const showTapChips = cleanTitle !== '' && parsed.minutes === null
+  const showTapChips = cleanTitle !== '' && parsed.minutes === null && parsed.command === null
   const playing = library.sessions.length === 0 ? shelf(library, 'playing')[0] : undefined
-  const hint = playing ? `Type a game and a time, like ${playing.title} 1h 30m.` : 'Type a game and a time, like Hades 1h 30m.'
+  const sample = playing?.title ?? 'Hades'
 
   return (
     <form className="log" onSubmit={handleSubmit} ref={formRef}>
@@ -307,15 +334,26 @@ export function LogBar({ library, today, ref, onOpenGame }: LogBarProps) {
             ))}
           </p>
         ) : (
-          <p className="log-hint">{hint}</p>
+          <p className="log-hint">
+            Type a game and a time, like {sample} 1h 30m.
+            {running === null && <span className="log-hint-more"> Or type {sample} start.</span>}
+          </p>
         )}
         {showTapChips && (
           <div className="log-taps" role="group" aria-label="Add time">
             {TAP_MINUTES.map((amount) => (
-              <button key={amount} type="button" className="button plain" onClick={() => addTap(amount)}>
+              <button
+                key={amount}
+                type="button"
+                className={`button plain${amount === '2h' ? ' log-tap-2h' : ''}`}
+                onClick={() => addTap(amount)}
+              >
                 {amount}
               </button>
             ))}
+            <button type="button" className="button plain" onClick={startTimerNow}>
+              Start timer
+            </button>
           </div>
         )}
       </div>

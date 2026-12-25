@@ -19,9 +19,9 @@ Several people use one copy of the app. Each has a name, a password and their ow
 | `POST /api/sign-out` | 204, and the sign-in is forgotten |
 | `POST /api/onboarded` | 204 |
 | `GET /api/library?since=<revision>` | 200 `Saved`, or 204 when that is the latest revision. `since` may be left out |
-| `PATCH /api/library` `{ revision, change }` | As `PUT`, but with only the games and sessions that differ (`src/domain/change.ts`) |
+| `PATCH /api/library` `{ revision, change }` | As `PUT`, but with only the games and sessions that differ, and the timer when it does (`src/domain/change.ts`). A field that an older version of the app leaves out keeps its value |
 | `PUT /api/library` `{ revision, library }` | 200 `{ revision }`. 409 with the current `Saved` when `revision` is not the latest. 400 `bad-library` |
-| `GET /api/art`, `/api/names/steam`, `/api/names/wikipedia`, `/api/picture` | Names and pictures from the stores, without a sign-in. See `docs/design.md` |
+| `GET /api/art`, `/api/length`, `/api/names/steam`, `/api/names/wikipedia`, `/api/picture` | Names, lengths and pictures from the stores, without a sign-in. See `docs/design.md` |
 
 Problems are `{ "error": "…" }` as in `AuthProblem`. Library routes and `onboarded` answer 401 `signed-out` without a valid sign-in. Every answer under `/api` except the last row has `Cache-Control: no-store`.
 

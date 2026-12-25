@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { addDays, formatDay, formatMinutes, parseDay, toDay, weekday } from './day'
+import { addDays, formatDay, formatMinutes, parseAmount, parseDay, toDay, weekday } from './day'
 import type { Day } from './types'
 
 function day(text: string): Day {
@@ -59,5 +59,24 @@ describe('day', () => {
     expect(formatMinutes(120)).toBe('2h')
     expect(formatMinutes(90)).toBe('1h 30m')
     expect(formatMinutes(1500)).toBe('25h')
+  })
+
+  it('reads an amount of play from a field', () => {
+    expect(parseAmount('')).toBe(0)
+    expect(parseAmount('  ')).toBe(0)
+    expect(parseAmount('0')).toBe(0)
+    expect(parseAmount('200')).toBe(12000)
+    expect(parseAmount('200h')).toBe(12000)
+    expect(parseAmount('1.5h')).toBe(90)
+    expect(parseAmount('12h 30m')).toBe(750)
+    expect(parseAmount('12h 30')).toBe(750)
+    expect(parseAmount('45m')).toBe(45)
+    expect(parseAmount('1,200')).toBe(72000)
+    expect(parseAmount('2 hours')).toBe(120)
+    expect(parseAmount('30 minutes')).toBe(30)
+    expect(parseAmount('abc')).toBeNull()
+    expect(parseAmount('12x')).toBeNull()
+    expect(parseAmount('100001h')).toBeNull()
+    expect(parseAmount('100000h')).toBe(6000000)
   })
 })

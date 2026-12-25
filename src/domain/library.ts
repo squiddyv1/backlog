@@ -1,6 +1,7 @@
-import type { Action, Day, Game, GameId, Library, Session, SessionId, Status } from './types'
+import { elapsedMinutes, isForgotten, sessionOf } from './timer'
+import type { Action, Day, Game, GameId, Length, Library, Session, SessionId, Status, Target } from './types'
 
-export const emptyLibrary: Library = { version: 1, games: [], sessions: [] }
+export const emptyLibrary: Library = { version: 1, games: [], sessions: [], timer: null }
 
 function titleKey(title: string): string {
   return title.trim().toLowerCase()
@@ -8,6 +9,11 @@ function titleKey(title: string): string {
 
 function clampProgress(value: number): number {
   return Math.min(100, Math.max(0, Math.round(value)))
+}
+
+/** A length of nothing means it isn't known. */
+function cleanLength(length: Length): Length {
+  return length.kind === 'known' && length.minutes < 1 ? { kind: 'auto' } : length
 }
 
 function makeGame(title: string, status: Status, now: number, newId: () => string): Game {
@@ -21,7 +27,28 @@ function makeGame(title: string, status: Status, now: number, newId: () => strin
     art: { kind: 'auto' },
     addedAt: now,
     beatenAt: null,
+    playedBefore: 0,
+    length: { kind: 'auto' },
   }
+}
+
+/** The game a target points at, among `games` that hold it. A new title that is there already means that game. */
+function findOrMake(library: Library, target: Target, now: number, newId: () => string): { game: Game; games: Game[] } | null {
+  if (target.kind === 'existing') {
+    const game = library.games.find(item => item.id === target.game.id)
+    return game === undefined ? null : { game, games: library.games }
+  }
+  const title = target.title.trim()
+  if (title === '') return null
+  const known = library.games.find(item => titleKey(item.title) === titleKey(title))
+  if (known !== undefined) return { game: known, games: library.games }
+  const game = makeGame(title, 'playing', now, newId)
+  return { game, games: [...library.games, game] }
+}
+
+/** Playing a game takes it off the shelf. A beaten one stays beaten. */
+function nowPlayed(game: Game): Game {
+  return game.status === 'beaten' ? game : { ...game, status: 'playing', beatenAt: null }
 }
 
 export function reduce(library: Library, action: Action, now: number, newId: () => string): Library {
@@ -36,31 +63,11 @@ export function reduce(library: Library, action: Action, now: number, newId: () 
     }
 
     case 'log': {
-      let baseGames = library.games
-      let game: Game | undefined
-      if (action.target.kind === 'existing') {
-        const targetId = action.target.game.id
-        game = library.games.find(item => item.id === targetId)
-        if (!game) return library
-      } else {
-        const title = action.target.title.trim()
-        if (title === '') return library
-        const key = title.toLowerCase()
-        const found = library.games.find(item => titleKey(item.title) === key)
-        if (found) {
-          game = found
-        } else {
-          game = makeGame(title, 'playing', now, newId)
-          baseGames = [...library.games, game]
-        }
-      }
-
-      let status: Status = game.status
-      if (game.status === 'next' || game.status === 'shelved') status = 'playing'
-      const progress = action.progress !== null ? clampProgress(action.progress) : game.progress
-      const beatenAt = status === 'beaten' ? game.beatenAt : null
-      const updated: Game = { ...game, status, progress, beatenAt }
-      const games = baseGames.map(item => (item.id === updated.id ? updated : item))
+      const found = findOrMake(library, action.target, now, newId)
+      if (found === null) return library
+      const progress = action.progress !== null ? clampProgress(action.progress) : found.game.progress
+      const updated: Game = { ...nowPlayed(found.game), progress }
+      const games = found.games.map(item => (item.id === updated.id ? updated : item))
 
       let sessions = library.sessions
       if (action.minutes !== null) {
@@ -95,7 +102,9 @@ export function reduce(library: Library, action: Action, now: number, newId: () 
       const art = patch.art !== undefined ? patch.art : game.art
       let beatenAt = game.beatenAt
       if (status !== game.status) beatenAt = status === 'beaten' ? now : null
-      const updated: Game = { ...game, title, platform, status, progress, note, art, beatenAt }
+      const playedBefore = patch.playedBefore !== undefined ? Math.max(0, Math.round(patch.playedBefore)) : game.playedBefore
+      const length = patch.length !== undefined ? cleanLength(patch.length) : game.length
+      const updated: Game = { ...game, title, platform, status, progress, note, art, beatenAt, playedBefore, length }
       return { ...library, games: library.games.map(item => (item.id === updated.id ? updated : item)) }
     }
 
@@ -103,7 +112,8 @@ export function reduce(library: Library, action: Action, now: number, newId: () 
       const games = library.games.filter(game => game.id !== action.id)
       if (games.length === library.games.length) return library
       const sessions = library.sessions.filter(session => session.gameId !== action.id)
-      return { ...library, games, sessions }
+      const timer = library.timer?.gameId === action.id ? null : library.timer
+      return { ...library, games, sessions, timer }
     }
 
     case 'removeSession': {
@@ -111,6 +121,30 @@ export function reduce(library: Library, action: Action, now: number, newId: () 
       if (sessions.length === library.sessions.length) return library
       return { ...library, sessions }
     }
+
+    case 'startTimer': {
+      const found = findOrMake(library, action.target, now, newId)
+      if (found === null) return library
+      const running = library.timer
+      if (running !== null && (running.gameId === found.game.id || isForgotten(running, now))) return library
+      const played = running === null ? null : sessionOf(running, elapsedMinutes(running, now), now)
+      const updated = nowPlayed(found.game)
+      return {
+        ...library,
+        games: found.games.map(item => (item.id === updated.id ? updated : item)),
+        sessions: played === null ? library.sessions : [...library.sessions, played],
+        timer: { id: newId() as SessionId, gameId: updated.id, startedAt: now },
+      }
+    }
+
+    case 'stopTimer': {
+      if (library.timer === null) return library
+      const played = sessionOf(library.timer, action.minutes ?? elapsedMinutes(library.timer, now), now)
+      return { ...library, sessions: played === null ? library.sessions : [...library.sessions, played], timer: null }
+    }
+
+    case 'discardTimer':
+      return library.timer === null ? library : { ...library, timer: null }
 
     case 'replace':
       return action.library
@@ -168,7 +202,13 @@ export function revert(current: Library, before: Library, after: Library): Libra
   const stillPlayed = current.games.filter(game => !gameIds.has(game.id) && played.has(game.id))
   const allGames = [...games, ...stillPlayed]
   const known = new Set(allGames.map(game => game.id))
-  return { version: 1, games: allGames, sessions: sessions.filter(session => known.has(session.gameId)) }
+  const timer = before.timer?.id === after.timer?.id ? current.timer : before.timer
+  return {
+    version: 1,
+    games: allGames,
+    sessions: sessions.filter(session => known.has(session.gameId)),
+    timer: timer !== null && known.has(timer.gameId) ? timer : null,
+  }
 }
 
 /** Puts what changed from `base` to `mine` on top of `theirs`. It is an undo of the step the other way. */
@@ -183,6 +223,8 @@ export function combine(mine: Library, other: Library): Library {
   for (const game of other.games) {
     const same = games.find(item => item.id === game.id || titleKey(item.title) === titleKey(game.title))
     if (same === undefined) games.push(game)
+    // Not added up, because bringing the same games in twice must not double it.
+    else if (game.playedBefore > same.playedBefore) games[games.indexOf(same)] = { ...same, playedBefore: game.playedBefore }
     idInMine.set(game.id, same?.id ?? game.id)
   }
   const known = new Set(mine.sessions.map(session => session.id))
@@ -190,7 +232,7 @@ export function combine(mine: Library, other: Library): Library {
     const gameId = idInMine.get(session.gameId)
     return gameId === undefined || known.has(session.id) ? [] : { ...session, gameId }
   })
-  return { version: 1, games, sessions: [...mine.sessions, ...added] }
+  return { version: 1, games, sessions: [...mine.sessions, ...added], timer: mine.timer }
 }
 
 export function minutesByGame(library: Library): Map<GameId, number> {

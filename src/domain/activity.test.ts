@@ -29,6 +29,8 @@ function makeGame(id: string, title: string): Game {
     art: { kind: 'auto' },
     addedAt: 0,
     beatenAt: null,
+    playedBefore: 0,
+    length: { kind: 'auto' },
   }
 }
 
@@ -77,6 +79,7 @@ describe('activity', () => {
       makeSession('s3', 'g1', '2026-12-20', 20, 2),
       makeSession('s4', 'g1', '2025-11-01', 120, 1),
     ],
+    timer: null,
   }
 
   it('builds 53 trailing columns ending with the current week', () => {
@@ -121,6 +124,7 @@ describe('activity', () => {
         version: 1,
         games: [makeGame('g1', 'Hades')],
         sessions: [makeSession('s1', 'g1', '2024-02-29', 45, 1)],
+        timer: null,
       },
       { kind: 'year', year: 2024 },
       day('2026-12-22'),
@@ -148,7 +152,7 @@ describe('activity', () => {
 
   it('marks future days in the current calendar year', () => {
     const result = activity(
-      { version: 1, games: [], sessions: [] },
+      { version: 1, games: [], sessions: [], timer: null },
       { kind: 'year', year: 2026 },
       day('2026-12-22'),
       null,
@@ -164,12 +168,12 @@ describe('activity', () => {
 describe('streaks', () => {
   function libraryWith(dayTexts: string[]): Library {
     const sessions = dayTexts.map((text, index) => makeSession(`s${index}`, 'g1', text, 30, index))
-    return { version: 1, games: [makeGame('g1', 'Hades')], sessions }
+    return { version: 1, games: [makeGame('g1', 'Hades')], sessions, timer: null }
   }
 
   it('handles empty and single-day libraries', () => {
     const today = day('2026-12-22')
-    expect(streaks({ version: 1, games: [], sessions: [] }, today)).toEqual({ current: 0, longest: 0 })
+    expect(streaks({ version: 1, games: [], sessions: [], timer: null }, today)).toEqual({ current: 0, longest: 0 })
     expect(streaks(libraryWith(['2026-12-22']), today)).toEqual({ current: 1, longest: 1 })
   })
 
@@ -204,6 +208,7 @@ describe('recentDays', () => {
       makeSession('s4', 'g2', '2026-12-23', 120, 4),
       makeSession('s5', 'g1', '2026-12-10', 45, 5),
     ],
+    timer: null,
   }
 
   it('returns one cell per day, oldest first, ending today', () => {
@@ -240,11 +245,12 @@ describe('yearsPlayed and sessionsOn', () => {
       makeSession('s4', 'g1', '2026-12-21', 15, 50),
       makeSession('s5', 'g1', '2024-06-01', 60, 10),
     ],
+    timer: null,
   }
 
   it('lists played years newest first with the current year', () => {
     expect(yearsPlayed(library, day('2026-12-22'))).toEqual([2026, 2024])
-    expect(yearsPlayed({ version: 1, games: [], sessions: [] }, day('2026-12-22'))).toEqual([2026])
+    expect(yearsPlayed({ version: 1, games: [], sessions: [], timer: null }, day('2026-12-22'))).toEqual([2026])
   })
 
   it('lists sessions on a day newest logged first and filters by game', () => {

@@ -1,5 +1,5 @@
 import { parseDay } from './day.ts'
-import { STATUSES, type Art, type Game, type GameId, type Library, type Session, type SessionId, type Status } from './types.ts'
+import { STATUSES, type Art, type Game, type GameId, type Length, type Library, type Session, type SessionId, type Status, type Timer } from './types.ts'
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -22,6 +22,11 @@ function isMinutes(value: unknown): value is number {
   return typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= 1440
 }
 
+/** Whole minutes over any number of days. */
+function isAmount(value: unknown): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
+}
+
 function isTimestamp(value: unknown): value is number {
   return typeof value === 'number' && Number.isFinite(value) && value >= 0
 }
@@ -35,6 +40,26 @@ function decodeArt(value: unknown): Art | null {
   if (kind !== 'image' || typeof url !== 'string' || !url.startsWith('https://') || typeof wide !== 'boolean') return null
   if (foundFor !== null && typeof foundFor !== 'string') return null
   return { kind, url, wide, foundFor }
+}
+
+/** Libraries saved before games had a length have no `length`. */
+function decodeLength(value: unknown): Length | null {
+  if (value === undefined) return { kind: 'auto' }
+  if (!isRecord(value)) return null
+  if (value.kind === 'auto') return { kind: 'auto' }
+  const { kind, minutes, foundFor } = value
+  if (kind !== 'known' || !isAmount(minutes) || minutes < 1) return null
+  if (foundFor !== null && typeof foundFor !== 'string') return null
+  return { kind, minutes, foundFor }
+}
+
+/** Gives undefined for a bad one, because null is a timer that isn't running. */
+function decodeTimer(value: unknown, gameIds: Set<string>): Timer | null | undefined {
+  if (value === undefined || value === null) return null
+  if (!isRecord(value)) return undefined
+  const { id, gameId, startedAt } = value
+  if (!isNonEmptyString(id) || typeof gameId !== 'string' || !gameIds.has(gameId) || !isTimestamp(startedAt)) return undefined
+  return { id: id as SessionId, gameId: gameId as GameId, startedAt }
 }
 
 export function encode(library: Library): string {
@@ -87,6 +112,10 @@ export function decodeValue(data: unknown): Library | null {
     if (rawBeatenAt === undefined || rawBeatenAt === null) beatenAt = null
     else if (isTimestamp(rawBeatenAt) && Number.isInteger(rawBeatenAt)) beatenAt = rawBeatenAt
     else return null
+    const playedBefore = raw.playedBefore ?? 0
+    if (!isAmount(playedBefore)) return null
+    const length = decodeLength(raw.length)
+    if (length === null) return null
     const game: Game = {
       id: rawId as GameId,
       title: rawTitle,
@@ -97,6 +126,8 @@ export function decodeValue(data: unknown): Library | null {
       art,
       addedAt: rawAddedAt,
       beatenAt,
+      playedBefore,
+      length,
     }
     gameIds.add(rawId)
     games.push(game)
@@ -130,5 +161,7 @@ export function decodeValue(data: unknown): Library | null {
     sessions.push(session)
   }
 
-  return { version: 1, games, sessions }
+  const timer = decodeTimer(data.timer, gameIds)
+  if (timer === undefined) return null
+  return { version: 1, games, sessions, timer }
 }

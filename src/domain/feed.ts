@@ -87,7 +87,7 @@ function beatenItems(personId: string, library: Library, today: Day, gameById: M
       kind: 'beaten',
       personId,
       at: game.beatenAt,
-      game: playedGame(game, totals.get(game.id) ?? 0),
+      game: playedGame(game, (totals.get(game.id) ?? 0) + game.playedBefore),
     })
   }
   return items
@@ -192,5 +192,6 @@ export function publicLibrary(library: Library): Library {
     version: 1,
     games: library.games.map(game => ({ ...game, note: '', art: { kind: 'none' as const } })),
     sessions: library.sessions.map(session => ({ ...session })),
+    timer: null,
   }
 }

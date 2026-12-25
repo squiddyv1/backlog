@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { toDay } from './day'
 import { lastPlayed, minutesByGame, reduce } from './library'
 import { sampleLibrary } from './sample'
-import { statsOf } from './stats'
+import { statsOf, totalMinutes } from './stats'
 
 const today = toDay(new Date(2026, 11, 22))
 
@@ -30,5 +30,14 @@ describe('stats', () => {
     const [, other] = library.games
     if (!other) throw new Error('The sample needs two games')
     expect(statsOf(logged).byGame.get(other.id)).toBe(statsOf(library).byGame.get(other.id))
+  })
+
+  it('adds playedBefore with and without stats', () => {
+    const library = sampleLibrary(today)
+    const [base] = library.games
+    if (!base) throw new Error('The sample needs games')
+    const game = { ...base, playedBefore: 30 }
+    expect(totalMinutes(game, undefined)).toBe(30)
+    expect(totalMinutes(game, { minutes: 45, last: today, byDay: new Map(), sessions: [] })).toBe(75)
   })
 })

@@ -1,4 +1,4 @@
-import { addDays, parseDay, weekday } from './day'
+import { MONTHS, addDays, parseDay, weekday } from './day'
 import { statsOf } from './stats.ts'
 import type { Day, Game, GameId, Library, Session } from './types'
 
@@ -9,8 +9,6 @@ export const LEVELS: { level: 0 | 1 | 2 | 3 | 4; min: number; label: string }[] 
   { level: 3, min: 90, label: '1h 30m to 3h' },
   { level: 4, min: 180, label: '3h or more' },
 ]
-
-const MONTH_LABELS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 
 export type Range = { kind: 'trailing' } | { kind: 'year'; year: number }
 
@@ -57,7 +55,7 @@ function buildMonths(weeks: (Cell | null)[][]): { label: string; week: number }[
     for (const cell of week) {
       if (cell === null || cell.day.slice(8, 10) !== '01') continue
       const month = Number(cell.day.slice(5, 7))
-      candidates.push({ label: MONTH_LABELS[month - 1] ?? '', week: weekIndex })
+      candidates.push({ label: MONTHS[month - 1] ?? '', week: weekIndex })
     }
   })
   const result: { label: string; week: number }[] = []
